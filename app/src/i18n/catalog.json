@@ -12947,6 +12947,15 @@
     "fr": "Utilisez le HTML de favoris exporté par un navigateur. Les dossiers imbriqués deviennent des chemins. Les adresses invalides sont listées et ignorées.",
     "ru": "Используйте HTML закладок, экспортированный браузером. Вложенные папки преобразуются в пути. Недопустимые адреса показаны в списке и пропущены."
   },
+  "使用浏览器导出的书签 HTML。嵌套文件夹会平铺显示并保留原名称；无效地址会列出并跳过。": {
+    "en": "Use bookmark HTML exported by a browser. Nested folders appear at one level with their original names. Invalid addresses are listed and skipped.",
+    "zh-TW": "使用瀏覽器匯出的書籤 HTML。巢狀資料夾會平鋪顯示並保留原名稱；無效地址會列出並略過。",
+    "ja": "ブラウザーから書き出したブックマーク HTML を使用します。入れ子のフォルダーは元の名前のまま同じ階層に表示されます。無効なアドレスは一覧に表示してスキップします。",
+    "ko": "브라우저에서 내보낸 북마크 HTML을 사용하세요. 중첩 폴더는 원래 이름을 유지한 채 같은 수준에 표시됩니다. 잘못된 주소는 목록에 표시하고 건너뜁니다.",
+    "de": "Vom Browser exportiertes Lesezeichen-HTML verwenden. Verschachtelte Ordner erscheinen auf einer Ebene mit ihren ursprünglichen Namen. Ungültige Adressen werden aufgelistet und übersprungen.",
+    "fr": "Utilisez le HTML de favoris exporté par un navigateur. Les dossiers imbriqués apparaissent au même niveau en conservant leur nom d’origine. Les adresses invalides sont listées et ignorées.",
+    "ru": "Используйте HTML закладок, экспортированный браузером. Вложенные папки отображаются на одном уровне с исходными именами. Недопустимые адреса показаны в списке и пропущены."
+  },
   "重复网址不替换本地内容。取消「保留本地」只会添加副本。": {
     "en": "Repeated URLs do not replace local content. Turning off Keep local only adds copies.",
     "zh-TW": "重複網址不替換本機內容。取消「保留本機」只會新增副本。",
@@ -20462,6 +20471,60 @@
     "fr": "L’élément du navigateur est invalide. Actualisez puis réessayez.",
     "ru": "Элемент браузера недействителен. Обновите и повторите попытку."
   },
+  "导入文件夹保留原始名称，不再自动添加上级目录前缀。": {
+    "en": "Imported folders keep their original names without added parent-folder prefixes.",
+    "zh-TW": "匯入的資料夾保留原始名稱，不再自動加上上層目錄前綴。",
+    "ja": "インポートしたフォルダーは元の名前を保持し、親フォルダーの接頭辞を追加しません。",
+    "ko": "가져온 폴더의 원래 이름을 유지하며 상위 폴더 접두사를 추가하지 않습니다.",
+    "de": "Importierte Ordner behalten ihre ursprünglichen Namen ohne vorangestellte übergeordnete Ordner.",
+    "fr": "Les dossiers importés conservent leur nom d’origine sans préfixe de dossier parent.",
+    "ru": "Импортированные папки сохраняют исходные имена без префиксов родительских каталогов."
+  },
+  "默认布局为每行 12 个图标、最大宽度 1600px、图标 64px、间距 24px，保留已有设置。": {
+    "en": "The default layout uses 12 icons per row, a 1600px maximum width, 64px icons and 24px spacing. Existing settings are preserved.",
+    "zh-TW": "預設配置為每列 12 個圖示、最大寬度 1600px、圖示 64px、間距 24px，保留既有設定。",
+    "ja": "既定のレイアウトは1行12アイコン、最大幅1600px、アイコン64px、間隔24pxです。既存の設定は保持されます。",
+    "ko": "기본 레이아웃은 한 줄에 아이콘 12개, 최대 너비 1600px, 아이콘 64px, 간격 24px이며 기존 설정은 유지됩니다.",
+    "de": "Das Standardlayout verwendet 12 Symbole pro Zeile, maximal 1600px Breite, 64px große Symbole und 24px Abstand. Bestehende Einstellungen bleiben erhalten.",
+    "fr": "La disposition par défaut utilise 12 icônes par ligne, une largeur maximale de 1600px, des icônes de 64px et un espacement de 24px. Les réglages existants sont conservés.",
+    "ru": "По умолчанию: 12 значков в строке, максимальная ширина 1600px, значки 64px и интервалы 24px. Существующие настройки сохраняются."
+  },
+  "同步设置改为下拉选择存储，直接填写表单，可单独测试连接或仅保存。": {
+    "en": "Choose storage from a dropdown and fill in its form directly. You can test the connection or save without syncing.",
+    "zh-TW": "同步設定改為下拉選擇儲存服務，直接填寫表單，可獨立測試連線或僅儲存。",
+    "ja": "同期設定はストレージをドロップダウンで選び、直接フォームに入力します。接続テストや同期せずに保存することもできます。",
+    "ko": "동기화 설정에서 드롭다운으로 저장소를 선택하고 양식을 바로 입력합니다. 연결만 테스트하거나 동기화 없이 저장할 수 있습니다.",
+    "de": "Wähle den Speicher im Dropdown und fülle direkt das Formular aus. Du kannst die Verbindung separat testen oder ohne Synchronisierung speichern.",
+    "fr": "Choisissez le stockage dans une liste déroulante et remplissez directement le formulaire. Vous pouvez tester la connexion ou enregistrer sans synchroniser.",
+    "ru": "Выберите хранилище в раскрывающемся списке и заполните форму. Можно отдельно проверить подключение или сохранить без синхронизации."
+  },
+  "新增通用 S3 同步，支持按配置连接 AWS S3、MinIO 等兼容服务。": {
+    "en": "Generic S3 sync now connects to AWS S3, MinIO and compatible services using your configuration.",
+    "zh-TW": "新增通用 S3 同步，可依設定連線至 AWS S3、MinIO 等相容服務。",
+    "ja": "汎用 S3 同期を追加しました。設定に応じて AWS S3、MinIO などの互換サービスに接続できます。",
+    "ko": "범용 S3 동기화를 추가하여 설정에 따라 AWS S3, MinIO 및 호환 서비스에 연결할 수 있습니다.",
+    "de": "Generische S3-Synchronisierung verbindet sich anhand deiner Konfiguration mit AWS S3, MinIO und kompatiblen Diensten.",
+    "fr": "La synchronisation S3 générique permet de se connecter à AWS S3, MinIO et aux services compatibles selon votre configuration.",
+    "ru": "Добавлена синхронизация с AWS S3, MinIO и совместимыми сервисами S3 по вашим настройкам."
+  },
+  "新增 OneDrive、Google Drive 和 Dropbox 同步，需配置授权应用或访问令牌。": {
+    "en": "OneDrive, Google Drive and Dropbox sync are available. Configure an authorization app or an access token to use them.",
+    "zh-TW": "新增 OneDrive、Google Drive 和 Dropbox 同步，需設定授權應用程式或存取權杖。",
+    "ja": "OneDrive、Google Drive、Dropbox の同期を追加しました。認可アプリまたはアクセストークンの設定が必要です。",
+    "ko": "OneDrive, Google Drive, Dropbox 동기화를 추가했습니다. 권한 승인 앱 또는 액세스 토큰 설정이 필요합니다.",
+    "de": "OneDrive-, Google-Drive- und Dropbox-Synchronisierung sind verfügbar. Dafür ist eine Autorisierungs-App oder ein Zugriffstoken erforderlich.",
+    "fr": "La synchronisation OneDrive, Google Drive et Dropbox est disponible. Configurez une application d’autorisation ou un jeton d’accès pour l’utiliser.",
+    "ru": "Добавлена синхронизация с OneDrive, Google Drive и Dropbox. Требуется настроить приложение авторизации или токен доступа."
+  },
+  "Google Drive 浏览器授权需预先配置 Chrome 客户端 ID，其他浏览器可手动填写访问令牌。": {
+    "en": "Google Drive browser authorization requires a preconfigured Chrome client ID. Other browsers can use a manually entered access token.",
+    "zh-TW": "Google Drive 瀏覽器授權需預先設定 Chrome 用戶端 ID，其他瀏覽器可手動填寫存取權杖。",
+    "ja": "Google Drive のブラウザー認可には Chrome クライアント ID の事前設定が必要です。他のブラウザーではアクセストークンを手動入力できます。",
+    "ko": "Google Drive 브라우저 권한 승인에는 Chrome 클라이언트 ID 사전 설정이 필요합니다. 다른 브라우저에서는 액세스 토큰을 직접 입력할 수 있습니다.",
+    "de": "Die Google-Drive-Autorisierung im Browser erfordert eine vorkonfigurierte Chrome-Client-ID. Andere Browser können ein manuell eingegebenes Zugriffstoken verwenden.",
+    "fr": "L’autorisation Google Drive dans le navigateur nécessite un ID client Chrome préconfiguré. Les autres navigateurs peuvent utiliser un jeton d’accès saisi manuellement.",
+    "ru": "Для авторизации Google Drive через браузер требуется заранее настроенный ID клиента Chrome. В других браузерах можно вручную ввести токен доступа."
+  },
   "同步冲突可按记录预览、选择和合并，并撤销上次合并。": {
     "en": "Preview sync conflicts by record, choose what to keep, merge, and undo the last merge.",
     "zh-TW": "同步衝突可依記錄預覽、選擇和合併，並復原上次合併。",
@@ -20812,5 +20875,365 @@
     "de": "Externe Bilder in Notizen erlauben",
     "fr": "Autoriser les images distantes des notes",
     "ru": "Разрешить сетевые изображения в заметках"
+  },
+  "连接通过，可访问应用文件夹": {
+    "en": "Connection passed. The app folder is accessible.",
+    "zh-TW": "連線通過，可存取應用程式資料夾",
+    "ja": "接続を確認しました。アプリフォルダーにアクセスできます",
+    "ko": "연결 확인 완료. 앱 폴더에 접근할 수 있습니다",
+    "de": "Verbindung erfolgreich. Der App-Ordner ist zugänglich.",
+    "fr": "Connexion réussie. Le dossier de l’application est accessible.",
+    "ru": "Подключение проверено. Папка приложения доступна."
+  },
+  "已授权，请保存同步连接。": {
+    "en": "Authorized. Save the sync connection.",
+    "zh-TW": "已授權，請儲存同步連線。",
+    "ja": "認可されました。同期接続を保存してください。",
+    "ko": "권한이 승인되었습니다. 동기화 연결을 저장하세요.",
+    "de": "Autorisiert. Speichere die Synchronisierungsverbindung.",
+    "fr": "Autorisation accordée. Enregistrez la connexion de synchronisation.",
+    "ru": "Доступ предоставлен. Сохраните подключение синхронизации."
+  },
+  "正在等待授权…": {
+    "en": "Waiting for authorization…",
+    "zh-TW": "正在等待授權…",
+    "ja": "認可を待っています…",
+    "ko": "권한 승인을 기다리는 중…",
+    "de": "Warte auf Autorisierung…",
+    "fr": "En attente d’autorisation…",
+    "ru": "Ожидание разрешения доступа…"
+  },
+  "下载域名已授权，请重试同步。": {
+    "en": "Download domain authorized. Retry synchronization.",
+    "zh-TW": "下載網域已授權，請重試同步。",
+    "ja": "ダウンロードドメインへのアクセスが許可されました。同期を再試行してください。",
+    "ko": "다운로드 도메인 접근이 승인되었습니다. 동기화를 다시 시도하세요.",
+    "de": "Download-Domain autorisiert. Versuche die Synchronisierung erneut.",
+    "fr": "Domaine de téléchargement autorisé. Relancez la synchronisation.",
+    "ru": "Доступ к домену загрузки разрешён. Повторите синхронизацию."
+  },
+  "应用文件夹访问": {
+    "en": "App folder access",
+    "zh-TW": "應用程式資料夾存取",
+    "ja": "アプリフォルダーへのアクセス",
+    "ko": "앱 폴더 접근",
+    "de": "App-Ordner-Zugriff",
+    "fr": "Accès au dossier de l’application",
+    "ru": "Доступ к папке приложения"
+  },
+  "S3 服务地址": {
+    "en": "S3 service URL",
+    "zh-TW": "S3 服務位址",
+    "ja": "S3 サービス URL",
+    "ko": "S3 서비스 주소",
+    "de": "S3-Dienstadresse",
+    "fr": "Adresse du service S3",
+    "ru": "Адрес сервиса S3"
+  },
+  "桶地址格式": {
+    "en": "Bucket addressing style",
+    "zh-TW": "儲存桶位址格式",
+    "ja": "バケットのアドレス形式",
+    "ko": "버킷 주소 형식",
+    "de": "Bucket-Adressierungsformat",
+    "fr": "Format d’adressage du compartiment",
+    "ru": "Формат адреса корзины"
+  },
+  "路径式（MinIO 等）": {
+    "en": "Path style (MinIO, etc.)",
+    "zh-TW": "路徑式（MinIO 等）",
+    "ja": "パス形式（MinIO など）",
+    "ko": "경로 방식(MinIO 등)",
+    "de": "Pfadstil (MinIO usw.)",
+    "fr": "Style chemin (MinIO, etc.)",
+    "ru": "Путь (MinIO и другие)"
+  },
+  "虚拟主机式（AWS S3 等）": {
+    "en": "Virtual-hosted style (AWS S3, etc.)",
+    "zh-TW": "虛擬主機式（AWS S3 等）",
+    "ja": "仮想ホスト形式（AWS S3 など）",
+    "ko": "가상 호스트 방식(AWS S3 등)",
+    "de": "Virtueller Host (AWS S3 usw.)",
+    "fr": "Style hôte virtuel (AWS S3, etc.)",
+    "ru": "Виртуальный хост (AWS S3 и другие)"
+  },
+  "授权 {0}": {
+    "en": "Authorize {0}",
+    "zh-TW": "授權 {0}",
+    "ja": "{0} を認可",
+    "ko": "{0} 권한 승인",
+    "de": "{0} autorisieren",
+    "fr": "Autoriser {0}",
+    "ru": "Разрешить доступ к {0}"
+  },
+  "取消授权": {
+    "en": "Cancel authorization",
+    "zh-TW": "取消授權",
+    "ja": "認可をキャンセル",
+    "ko": "권한 승인 취소",
+    "de": "Autorisierung abbrechen",
+    "fr": "Annuler l’autorisation",
+    "ru": "Отменить авторизацию"
+  },
+  "已填写访问凭据": {
+    "en": "Access credentials entered",
+    "zh-TW": "已填寫存取憑證",
+    "ja": "アクセス認証情報を入力済み",
+    "ko": "접근 인증 정보 입력됨",
+    "de": "Zugangsdaten eingegeben",
+    "fr": "Identifiants d’accès saisis",
+    "ru": "Данные доступа введены"
+  },
+  "Chrome 授权需先在构建中配置 Google Client ID。其他浏览器可填写访问令牌。": {
+    "en": "Chrome authorization requires a Google Client ID configured in the build. Other browsers can use an access token.",
+    "zh-TW": "Chrome 授權需先在建置中設定 Google Client ID。其他瀏覽器可填寫存取權杖。",
+    "ja": "Chrome での認可には、ビルド時に Google Client ID を設定する必要があります。他のブラウザーではアクセストークンを入力できます。",
+    "ko": "Chrome 권한 승인에는 빌드에 설정된 Google Client ID가 필요합니다. 다른 브라우저에서는 액세스 토큰을 입력할 수 있습니다.",
+    "de": "Für die Chrome-Autorisierung muss im Build eine Google Client ID konfiguriert sein. Andere Browser können ein Zugriffstoken verwenden.",
+    "fr": "L’autorisation dans Chrome nécessite un Google Client ID configuré dans la compilation. Les autres navigateurs peuvent utiliser un jeton d’accès.",
+    "ru": "Для авторизации в Chrome нужно настроить Google Client ID в сборке. В других браузерах можно ввести токен доступа."
+  },
+  "当前浏览器不支持此账户授权，请填写访问令牌。": {
+    "en": "This browser does not support account authorization for this service. Enter an access token.",
+    "zh-TW": "目前的瀏覽器不支援此帳號授權，請填寫存取權杖。",
+    "ja": "このブラウザーはこのサービスのアカウント認可に対応していません。アクセストークンを入力してください。",
+    "ko": "현재 브라우저는 이 서비스의 계정 권한 승인을 지원하지 않습니다. 액세스 토큰을 입력하세요.",
+    "de": "Dieser Browser unterstützt die Kontoautorisierung für diesen Dienst nicht. Gib ein Zugriffstoken ein.",
+    "fr": "Ce navigateur ne prend pas en charge l’autorisation du compte pour ce service. Saisissez un jeton d’accès.",
+    "ru": "Этот браузер не поддерживает авторизацию учётной записи для этого сервиса. Введите токен доступа."
+  },
+  "手动填写访问令牌": {
+    "en": "Enter an access token manually",
+    "zh-TW": "手動填寫存取權杖",
+    "ja": "アクセストークンを手動入力",
+    "ko": "액세스 토큰 직접 입력",
+    "de": "Zugriffstoken manuell eingeben",
+    "fr": "Saisir un jeton d’accès manuellement",
+    "ru": "Ввести токен доступа вручную"
+  },
+  "访问令牌": {
+    "en": "Access token",
+    "zh-TW": "存取權杖",
+    "ja": "アクセストークン",
+    "ko": "액세스 토큰",
+    "de": "Zugriffstoken",
+    "fr": "Jeton d’accès",
+    "ru": "Токен доступа"
+  },
+  "访问令牌到期后需要重新填写；浏览器授权可自动续期。": {
+    "en": "Access tokens must be entered again when they expire. Browser authorization supports automatic renewal.",
+    "zh-TW": "存取權杖到期後需要重新填寫；瀏覽器授權可自動續期。",
+    "ja": "アクセストークンの有効期限が切れたら再入力が必要です。ブラウザーで認可すると自動更新できます。",
+    "ko": "액세스 토큰이 만료되면 다시 입력해야 합니다. 브라우저 권한 승인은 자동 갱신을 지원합니다.",
+    "de": "Abgelaufene Zugriffstoken müssen erneut eingegeben werden. Die Browser-Autorisierung unterstützt automatische Erneuerung.",
+    "fr": "Les jetons d’accès expirés doivent être saisis à nouveau. L’autorisation par le navigateur permet leur renouvellement automatique.",
+    "ru": "После истечения срока токен доступа нужно ввести заново. Авторизация через браузер поддерживает автоматическое обновление."
+  },
+  "授权应用配置": {
+    "en": "Authorization app setup",
+    "zh-TW": "授權應用程式設定",
+    "ja": "認可アプリの設定",
+    "ko": "권한 승인 앱 설정",
+    "de": "Autorisierungs-App einrichten",
+    "fr": "Configuration de l’application d’autorisation",
+    "ru": "Настройка приложения авторизации"
+  },
+  "Google Drive 使用 drive.appdata 权限，只访问本应用的数据文件夹。": {
+    "en": "Google Drive uses the drive.appdata scope to access only this app’s data folder.",
+    "zh-TW": "Google Drive 使用 drive.appdata 權限，只存取本應用程式的資料資料夾。",
+    "ja": "Google Drive は drive.appdata 権限を使用し、このアプリのデータフォルダーだけにアクセスします。",
+    "ko": "Google Drive는 drive.appdata 권한으로 이 앱의 데이터 폴더에만 접근합니다.",
+    "de": "Google Drive verwendet den Berechtigungsbereich drive.appdata und greift nur auf den Datenordner dieser App zu.",
+    "fr": "Google Drive utilise l’autorisation drive.appdata pour accéder uniquement au dossier de données de cette application.",
+    "ru": "Google Drive использует разрешение drive.appdata для доступа только к папке данных этого приложения."
+  },
+  "在 Microsoft Entra 注册公共客户端应用，授予 Files.ReadWrite.AppFolder 和 offline_access 权限。": {
+    "en": "Register a public client app in Microsoft Entra and grant Files.ReadWrite.AppFolder and offline_access permissions.",
+    "zh-TW": "在 Microsoft Entra 註冊公開用戶端應用程式，授予 Files.ReadWrite.AppFolder 和 offline_access 權限。",
+    "ja": "Microsoft Entra でパブリッククライアントアプリを登録し、Files.ReadWrite.AppFolder と offline_access の権限を付与してください。",
+    "ko": "Microsoft Entra에 퍼블릭 클라이언트 앱을 등록하고 Files.ReadWrite.AppFolder 및 offline_access 권한을 부여하세요.",
+    "de": "Registriere eine öffentliche Client-App in Microsoft Entra und erteile die Berechtigungen Files.ReadWrite.AppFolder und offline_access.",
+    "fr": "Enregistrez une application cliente publique dans Microsoft Entra et accordez les autorisations Files.ReadWrite.AppFolder et offline_access.",
+    "ru": "Зарегистрируйте публичное клиентское приложение в Microsoft Entra и предоставьте разрешения Files.ReadWrite.AppFolder и offline_access."
+  },
+  "在 Dropbox 创建 App Folder 应用，启用文件元数据和内容读写权限。": {
+    "en": "Create an App Folder app in Dropbox and enable file metadata and content read/write permissions.",
+    "zh-TW": "在 Dropbox 建立 App Folder 應用程式，啟用檔案中繼資料及內容讀寫權限。",
+    "ja": "Dropbox で App Folder アプリを作成し、ファイルメタデータとコンテンツの読み書き権限を有効にしてください。",
+    "ko": "Dropbox에 App Folder 앱을 만들고 파일 메타데이터 및 콘텐츠 읽기·쓰기 권한을 활성화하세요.",
+    "de": "Erstelle eine App Folder-App in Dropbox und aktiviere Lese- und Schreibrechte für Dateimetadaten und Inhalte.",
+    "fr": "Créez une application App Folder dans Dropbox et activez les autorisations de lecture et d’écriture des métadonnées et du contenu des fichiers.",
+    "ru": "Создайте приложение App Folder в Dropbox и включите разрешения на чтение и запись метаданных и содержимого файлов."
+  },
+  "回调地址：{0}": {
+    "en": "Redirect URI: {0}",
+    "zh-TW": "回呼位址：{0}",
+    "ja": "リダイレクト URI：{0}",
+    "ko": "리디렉션 URI: {0}",
+    "de": "Weiterleitungs-URI: {0}",
+    "fr": "URI de redirection : {0}",
+    "ru": "URI перенаправления: {0}"
+  },
+  "只需公开的 Client ID 或 App Key，不填写 Client Secret。": {
+    "en": "Only a public Client ID or App Key is needed. Do not enter a Client Secret.",
+    "zh-TW": "只需公開的 Client ID 或 App Key，不填寫 Client Secret。",
+    "ja": "公開の Client ID または App Key だけが必要です。Client Secret は入力しないでください。",
+    "ko": "공개 Client ID 또는 App Key만 필요합니다. Client Secret은 입력하지 마세요.",
+    "de": "Es wird nur eine öffentliche Client ID oder ein App Key benötigt. Gib kein Client Secret ein.",
+    "fr": "Seul un Client ID ou une App Key publique est nécessaire. Ne saisissez pas de Client Secret.",
+    "ru": "Нужен только публичный Client ID или App Key. Не вводите Client Secret."
+  },
+  "使用 HTTPS S3 API 地址和桶所在地域。凭据需具备列举、读取和条件写入权限；服务必须支持 If-None-Match。": {
+    "en": "Use an HTTPS S3 API URL and the bucket’s region. Credentials need listing, reading and conditional-write permissions; the service must support If-None-Match.",
+    "zh-TW": "使用 HTTPS S3 API 位址和儲存桶所在地區。憑證需具備列舉、讀取及條件寫入權限；服務必須支援 If-None-Match。",
+    "ja": "HTTPS の S3 API URL とバケットのリージョンを指定してください。認証情報には一覧取得、読み取り、条件付き書き込み権限が必要です。サービスは If-None-Match に対応している必要があります。",
+    "ko": "HTTPS S3 API 주소와 버킷의 리전을 사용하세요. 인증 정보에는 목록 조회, 읽기, 조건부 쓰기 권한이 필요하며 서비스는 If-None-Match를 지원해야 합니다.",
+    "de": "Verwende eine HTTPS-S3-API-Adresse und die Region des Buckets. Zugangsdaten benötigen Rechte zum Auflisten, Lesen und bedingten Schreiben; der Dienst muss If-None-Match unterstützen.",
+    "fr": "Utilisez une adresse API S3 HTTPS et la région du compartiment. Les identifiants doivent permettre la liste, la lecture et l’écriture conditionnelle ; le service doit prendre en charge If-None-Match.",
+    "ru": "Укажите HTTPS-адрес API S3 и регион корзины. Данные доступа должны разрешать просмотр списка, чтение и условную запись; сервис должен поддерживать If-None-Match."
+  },
+  "请在其他设备使用相同的授权应用、账号和保存目录。": {
+    "en": "Use the same authorization app, account and save directory on other devices.",
+    "zh-TW": "請在其他裝置使用相同的授權應用程式、帳號和儲存目錄。",
+    "ja": "他のデバイスでも同じ認可アプリ、アカウント、保存先ディレクトリを使用してください。",
+    "ko": "다른 기기에서도 같은 권한 승인 앱, 계정, 저장 디렉터리를 사용하세요.",
+    "de": "Verwende auf anderen Geräten dieselbe Autorisierungs-App, dasselbe Konto und dasselbe Speicherverzeichnis.",
+    "fr": "Utilisez la même application d’autorisation, le même compte et le même répertoire sur les autres appareils.",
+    "ru": "На других устройствах используйте то же приложение авторизации, учётную запись и каталог сохранения."
+  },
+  "授权下载域名": {
+    "en": "Authorize download domain",
+    "zh-TW": "授權下載網域",
+    "ja": "ダウンロードドメインを許可",
+    "ko": "다운로드 도메인 접근 승인",
+    "de": "Download-Domain autorisieren",
+    "fr": "Autoriser le domaine de téléchargement",
+    "ru": "Разрешить домен загрузки"
+  },
+  "通用 S3": {
+    "en": "Generic S3",
+    "zh-TW": "通用 S3",
+    "ja": "汎用 S3",
+    "ko": "범용 S3",
+    "de": "Generisches S3",
+    "fr": "S3 générique",
+    "ru": "Совместимый S3"
+  },
+  "请授权此存储服务的下载域名后重试。": {
+    "en": "Authorize this storage service’s download domain, then retry.",
+    "zh-TW": "請授權此儲存服務的下載網域後重試。",
+    "ja": "このストレージサービスのダウンロードドメインを許可してから再試行してください。",
+    "ko": "이 저장 서비스의 다운로드 도메인 접근을 승인한 후 다시 시도하세요.",
+    "de": "Autorisiere die Download-Domain dieses Speicherdienstes und versuche es erneut.",
+    "fr": "Autorisez le domaine de téléchargement de ce service de stockage, puis réessayez.",
+    "ru": "Разрешите доступ к домену загрузки этого сервиса хранения и повторите попытку."
+  },
+  "云存储访问权限不可用，请重新授权。": {
+    "en": "Cloud storage access is unavailable. Authorize it again.",
+    "zh-TW": "雲端儲存存取權限無法使用，請重新授權。",
+    "ja": "クラウドストレージへのアクセス権限が利用できません。再認可してください。",
+    "ko": "클라우드 저장소 접근 권한을 사용할 수 없습니다. 다시 승인하세요.",
+    "de": "Der Zugriff auf den Cloud-Speicher ist nicht verfügbar. Autorisiere ihn erneut.",
+    "fr": "L’accès au stockage cloud est indisponible. Autorisez-le à nouveau.",
+    "ru": "Доступ к облачному хранилищу недоступен. Предоставьте разрешение снова."
+  },
+  "无法连接云存储，请检查网络后重试。": {
+    "en": "Cannot connect to cloud storage. Check your network and retry.",
+    "zh-TW": "無法連線至雲端儲存，請檢查網路後重試。",
+    "ja": "クラウドストレージに接続できません。ネットワークを確認して再試行してください。",
+    "ko": "클라우드 저장소에 연결할 수 없습니다. 네트워크를 확인하고 다시 시도하세요.",
+    "de": "Verbindung zum Cloud-Speicher nicht möglich. Prüfe dein Netzwerk und versuche es erneut.",
+    "fr": "Impossible de se connecter au stockage cloud. Vérifiez votre réseau et réessayez.",
+    "ru": "Не удалось подключиться к облачному хранилищу. Проверьте сеть и повторите попытку."
+  },
+  "已取消存储授权。": {
+    "en": "Storage authorization cancelled.",
+    "zh-TW": "已取消儲存授權。",
+    "ja": "ストレージの認可をキャンセルしました。",
+    "ko": "저장소 권한 승인이 취소되었습니다.",
+    "de": "Speicherautorisierung abgebrochen.",
+    "fr": "Autorisation du stockage annulée.",
+    "ru": "Авторизация хранилища отменена."
+  },
+  "请先配置此存储的公开客户端 ID，并登记显示的回调地址。": {
+    "en": "Configure a public client ID for this storage service and register the displayed redirect URI first.",
+    "zh-TW": "請先設定此儲存服務的公開用戶端 ID，並登記顯示的回呼位址。",
+    "ja": "先にこのストレージのパブリッククライアント ID を設定し、表示されたリダイレクト URI を登録してください。",
+    "ko": "먼저 이 저장 서비스의 공개 클라이언트 ID를 설정하고 표시된 리디렉션 URI를 등록하세요.",
+    "de": "Konfiguriere zuerst eine öffentliche Client-ID für diesen Speicherdienst und registriere die angezeigte Weiterleitungs-URI.",
+    "fr": "Configurez d’abord un ID client public pour ce service de stockage et enregistrez l’URI de redirection affichée.",
+    "ru": "Сначала настройте публичный ID клиента для этого хранилища и зарегистрируйте указанный URI перенаправления."
+  },
+  "存储授权已失效，请重新连接账户。": {
+    "en": "Storage authorization has expired. Connect your account again.",
+    "zh-TW": "儲存授權已失效，請重新連線帳號。",
+    "ja": "ストレージの認可が失効しました。アカウントを再接続してください。",
+    "ko": "저장소 권한 승인이 만료되었습니다. 계정을 다시 연결하세요.",
+    "de": "Die Speicherautorisierung ist abgelaufen. Verbinde dein Konto erneut.",
+    "fr": "L’autorisation du stockage a expiré. Reconnectez votre compte.",
+    "ru": "Срок авторизации хранилища истёк. Подключите учётную запись снова."
+  },
+  "存储授权回调地址不匹配，请重新授权。": {
+    "en": "The storage authorization redirect URI does not match. Authorize again.",
+    "zh-TW": "儲存授權回呼位址不符，請重新授權。",
+    "ja": "ストレージ認可のリダイレクト URI が一致しません。再認可してください。",
+    "ko": "저장소 권한 승인 리디렉션 URI가 일치하지 않습니다. 다시 승인하세요.",
+    "de": "Die Weiterleitungs-URI für die Speicherautorisierung stimmt nicht überein. Autorisiere erneut.",
+    "fr": "L’URI de redirection de l’autorisation du stockage ne correspond pas. Autorisez à nouveau.",
+    "ru": "URI перенаправления авторизации хранилища не совпадает. Повторите авторизацию."
+  },
+  "存储授权校验失败，请重新授权。": {
+    "en": "Storage authorization verification failed. Authorize again.",
+    "zh-TW": "儲存授權驗證失敗，請重新授權。",
+    "ja": "ストレージ認可の検証に失敗しました。再認可してください。",
+    "ko": "저장소 권한 승인 검증에 실패했습니다. 다시 승인하세요.",
+    "de": "Die Prüfung der Speicherautorisierung ist fehlgeschlagen. Autorisiere erneut.",
+    "fr": "La vérification de l’autorisation du stockage a échoué. Autorisez à nouveau.",
+    "ru": "Проверка авторизации хранилища не удалась. Повторите авторизацию."
+  },
+  "Google Drive 账户授权需要配置 Chrome 扩展客户端 ID；其他浏览器可填写访问令牌。": {
+    "en": "Google Drive account authorization requires a Chrome extension client ID. Other browsers can use an access token.",
+    "zh-TW": "Google Drive 帳號授權需要設定 Chrome 擴充功能用戶端 ID；其他瀏覽器可填寫存取權杖。",
+    "ja": "Google Drive アカウントの認可には Chrome 拡張機能のクライアント ID が必要です。他のブラウザーではアクセストークンを入力できます。",
+    "ko": "Google Drive 계정 권한 승인에는 Chrome 확장 프로그램 클라이언트 ID가 필요합니다. 다른 브라우저에서는 액세스 토큰을 입력할 수 있습니다.",
+    "de": "Für die Google-Drive-Kontoautorisierung wird eine Chrome-Erweiterungs-Client-ID benötigt. Andere Browser können ein Zugriffstoken verwenden.",
+    "fr": "L’autorisation du compte Google Drive nécessite un ID client d’extension Chrome. Les autres navigateurs peuvent utiliser un jeton d’accès.",
+    "ru": "Для авторизации учётной записи Google Drive нужен ID клиента расширения Chrome. В других браузерах можно ввести токен доступа."
+  },
+  "存储授权未完成，请重试。": {
+    "en": "Storage authorization was not completed. Retry.",
+    "zh-TW": "儲存授權尚未完成，請重試。",
+    "ja": "ストレージの認可が完了していません。再試行してください。",
+    "ko": "저장소 권한 승인이 완료되지 않았습니다. 다시 시도하세요.",
+    "de": "Die Speicherautorisierung wurde nicht abgeschlossen. Versuche es erneut.",
+    "fr": "L’autorisation du stockage n’a pas abouti. Réessayez.",
+    "ru": "Авторизация хранилища не завершена. Повторите попытку."
+  },
+  "存储授权请求超时，请重试。": {
+    "en": "Storage authorization timed out. Retry.",
+    "zh-TW": "儲存授權請求逾時，請重試。",
+    "ja": "ストレージの認可リクエストがタイムアウトしました。再試行してください。",
+    "ko": "저장소 권한 승인 요청 시간이 초과되었습니다. 다시 시도하세요.",
+    "de": "Die Speicherautorisierung hat das Zeitlimit überschritten. Versuche es erneut.",
+    "fr": "La demande d’autorisation du stockage a expiré. Réessayez.",
+    "ru": "Время ожидания авторизации хранилища истекло. Повторите попытку."
+  },
+  "点击网盘授权后登录所选服务，获取仅用于同步的访问令牌。": {
+    "en": "After choosing cloud drive authorization, sign in to the selected service to obtain an access token used only for synchronization.",
+    "zh-TW": "點選網路硬碟授權後登入所選服務，取得僅用於同步的存取權杖。",
+    "ja": "クラウドドライブの認可を選択後、選んだサービスにログインして同期専用のアクセストークンを取得します。",
+    "ko": "클라우드 드라이브 권한 승인을 선택한 후 해당 서비스에 로그인하여 동기화 전용 액세스 토큰을 받습니다.",
+    "de": "Melde dich nach Auswahl der Cloud-Drive-Autorisierung beim gewählten Dienst an, um ein nur für die Synchronisierung verwendetes Zugriffstoken zu erhalten.",
+    "fr": "Après avoir choisi l’autorisation du disque cloud, connectez-vous au service sélectionné pour obtenir un jeton d’accès utilisé uniquement pour la synchronisation.",
+    "ru": "После выбора авторизации облачного диска войдите в выбранный сервис, чтобы получить токен доступа только для синхронизации."
+  },
+  "网盘授权": {
+    "en": "Cloud drive authorization",
+    "zh-TW": "網路硬碟授權",
+    "ja": "クラウドドライブの認可",
+    "ko": "클라우드 드라이브 권한 승인",
+    "de": "Cloud-Drive-Autorisierung",
+    "fr": "Autorisation du disque cloud",
+    "ru": "Авторизация облачного диска"
   }
 }

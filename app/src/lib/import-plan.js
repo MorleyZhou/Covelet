@@ -1,5 +1,5 @@
 import { tr } from '../i18n/index.js';
-import { letterIcon, migrateNavigationState, normalizeUrl, validateState } from './model.js';
+import { bookmarkImportFolders, letterIcon, migrateNavigationState, normalizeUrl, validateState } from './model.js';
 import { DESKTOP_ROWS, MAX_DESKTOP_PAGE, layoutDesktop } from './desktop-layout.js';
 import { CONTENT_LIBRARY_LIMITS, validateContentPreferences } from './content-preferences.js';
 import { sameJson } from './json-equal.js';
@@ -127,7 +127,7 @@ export function parseBulkLinks(text) {
 export function parseMarkdownLinks(text) {
   if (typeof text !== 'string' || new TextEncoder().encode(text).byteLength > MAX_BYTES) fail(tr('书签文件不能超过 5 MB'));
   const plan = { folders: [], sites: [], invalid: [], duplicateCount: 0 };
-  const headings = [], folderNames = new Set(), seen = new Set();
+  const headings = [], seen = new Set();
   const lines = text.replace(/^\uFEFF/u, '').replace(/<!--[\s\S]*?(?:-->|$)/gu, (comment) => comment.replace(/[^\r\n]/gu, ' ')).split(/\r\n?|\n/u);
   let fence = '', folder = null, markdownTokens = 0;
   const countMarkdownToken = () => {
@@ -162,15 +162,9 @@ export function parseMarkdownLinks(text) {
     const { sites, invalid } = parseLinks(content, countMarkdownToken);
     if (sites.length && !folder && headings.some(Boolean)) {
       const originalPath = headings.filter(Boolean).join(' / ');
-      const base = label(originalPath, tr('未命名文件夹'));
-      folder = base;
-      let count = 2;
-      while (folderNames.has(folder)) {
-        const suffix = ` (${count++})`;
-        folder = `${base.slice(0, 200 - suffix.length)}${suffix}`;
-      }
-      folderNames.add(folder);
-      plan.folders.push({ name: folder, originalPath });
+      const name = label(headings.filter(Boolean).at(-1), tr('未命名文件夹'));
+      folder = `markdown-folder-${plan.folders.length + 1}`;
+      plan.folders.push({ key: folder, name, originalPath });
     }
     for (const site of sites) {
       plan.sites.push({ ...site, folder, line: index + 1 });
@@ -221,16 +215,12 @@ function positionNewRoots(state, ids, targetPage, columns) {
   state.settings.pages = [...new Set([...state.settings.pages, targetPage, ...state.entries.filter((entry) => ids.has(entry.id)).map((entry) => entry.page)])].sort((a, b) => a - b);
 }
 
-export function prepareImport(input, plan, { selectedIndices, page = 0, columns = input?.settings?.columns ?? 8, skipDuplicates = true, targetFolderId = null } = {}) {
+export function prepareImport(input, plan, { selectedIndices, page = 0, columns = input?.settings?.columns ?? 12, skipDuplicates = true, targetFolderId = null } = {}) {
   const state = migrateNavigationState(input);
   if (!Number.isSafeInteger(page) || page < 0 || page > MAX_DESKTOP_PAGE || !Number.isSafeInteger(columns) || columns < 1 || columns > 12) fail(tr('导入目标屏幕无效。'));
   if (typeof skipDuplicates !== 'boolean' || !plan || !Array.isArray(plan.folders) || !Array.isArray(plan.sites)
     || plan.folders.length + plan.sites.length > MAX_ENTRIES) fail(tr('导入计划无效或条目过多'));
-  const selected = checkedSelection(selectedIndices, plan.sites.length), folderNames = new Map();
-  for (const folder of plan.folders) {
-    if (typeof folder?.name !== 'string' || !folder.name.trim() || folder.name.length > 200 || /[\u0000-\u001f\u007f]/u.test(folder.name) || folderNames.has(folder.name)) fail(tr('导入文件夹无效。'));
-    folderNames.set(folder.name, folder.originalPath || folder.name);
-  }
+  const selected = checkedSelection(selectedIndices, plan.sites.length), folderNames = bookmarkImportFolders(plan.folders);
   const targetFolder = targetFolderId === null ? null : state.entries.find((entry) => entry.type === 'folder' && entry.id === targetFolderId);
   if (targetFolderId !== null && !targetFolder) fail(tr('导入目标文件夹不存在。'));
   const existingUrls = new Set(state.entries.filter((entry) => entry.type === 'site').map((entry) => entry.url));
@@ -241,20 +231,22 @@ export function prepareImport(input, plan, { selectedIndices, page = 0, columns 
       || (item.folder !== null && !folderNames.has(item.folder))) fail(tr('导入网址无效。'));
     const url = normalizeUrl(item.url), duplicate = existingUrls.has(url) || selectedUrls.has(url), checked = selected.has(index);
     const willAdd = checked && (!skipDuplicates || !duplicate);
-    rows.push({ index, name: item.name.trim(), url, folder: item.folder, originalFolder: folderNames.get(item.folder) || '', selected: checked, duplicate, willAdd });
+    rows.push({ index, name: item.name.trim(), url, folder: item.folder, originalFolder: folderNames.get(item.folder)?.originalPath || '', selected: checked, duplicate, willAdd });
     if (!checked) return;
     if (skipDuplicates && duplicate) { skippedDuplicates++; return; }
     selectedUrls.add(url); additions.push(rows.at(-1));
   });
-  const newRoots = new Set(), destinationFolders = new Map();
+  const newRoots = new Set(), destinationFolders = new Map(), reusedFolders = new Set();
+  const localFolders = state.entries.filter((entry) => entry.type === 'folder' && (entry.page ?? 0) === page);
   let rootOrder = state.entries.filter((entry) => entry.parentId === null).length;
   let addedFolders = 0;
   for (const row of additions) {
     if (targetFolder || row.folder === null || destinationFolders.has(row.folder)) continue;
-    const existing = state.entries.find((entry) => entry.type === 'folder' && entry.name === row.folder && (entry.page ?? 0) === page);
-    if (existing) destinationFolders.set(row.folder, existing);
+    const name = folderNames.get(row.folder).name;
+    const existing = localFolders.find((entry) => entry.name === name && !reusedFolders.has(entry.id));
+    if (existing) { destinationFolders.set(row.folder, existing); reusedFolders.add(existing.id); }
     else {
-      const folder = { id: newId('folder'), type: 'folder', name: row.folder, groupId: 'group-home', parentId: null, page, icon: letterIcon(row.folder), order: rootOrder++ };
+      const folder = { id: newId('folder'), type: 'folder', name, groupId: 'group-home', parentId: null, page, icon: letterIcon(name), order: rootOrder++ };
       destinationFolders.set(row.folder, folder); state.entries.push(folder); newRoots.add(folder.id); addedFolders++;
     }
   }

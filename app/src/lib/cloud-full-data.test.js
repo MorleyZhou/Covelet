@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { webcrypto } from 'node:crypto';
+import { createHash, webcrypto } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { createWebdavProvider } from './cloud-webdav.js';
+import { cloudOrigin, createCloudProvider } from './cloud-providers.js';
 import { createCloudSync } from './cloud-sync.js';
 import { createLocalData } from './local-data.js';
 import { createEmptyState } from './model.js';
@@ -90,6 +91,52 @@ function device(cloud, actor, options = {}) {
 const configure = (subject) => subject.api.saveCloudSyncSettings(profile, secrets, password);
 const saved = async (subject) => { const result = await subject.api.syncCloudNow(); assert.equal(result.phase, 'saved', `${result.code}: ${result.message}`); return result; };
 const valueOf = async (subject, key) => (await subject.localData.get(key))[key];
+
+test('full-data refresh uses a nonwaiting cloud lock, keeps the refreshed vault, and excludes credentials from snapshots', async () => {
+  const cloud = remote(), clock = 1_800_000_000_000;
+  const driveProfile = { provider: 'onedrive', clientId: 'public-full-sync-client', prefix: 'full-drive-refresh' };
+  const oldCredentials = { token: 'old-full-access', refreshToken: 'old-full-refresh', expiresAt: String(clock - 1), authMode: 'pkce' };
+  const nextCredentials = { token: 'new-full-access', refreshToken: 'new-full-refresh', expiresAt: String(clock + 3600_000), authMode: 'pkce' };
+  let unavailable = true, refreshes = 0;
+  const lockRequests = [], tokens = [];
+  const locks = { async request(name, options, action) {
+    lockRequests.push({ name, ...options });
+    return action(options.ifAvailable && unavailable ? null : {});
+  } };
+  const subject = device(cloud, 'a', { locks, now: () => clock,
+    providerFactory(config, credentials, options) {
+      return { ...cloud.factory(config, secrets, options), async list() {
+        tokens.push(await options.getAccessToken());
+        return cloud.factory(config, secrets, options).list();
+      } };
+    },
+    refreshToken: async (_, credentials, options) => {
+      refreshes++; assert.deepEqual(credentials, oldCredentials);
+      await options.beforeRequest('https://login.microsoftonline.com'); return nextCredentials;
+    },
+  });
+  try {
+    await subject.localData.set({ [TOOLS]: { ...emptyTools(), notes: [note('full-drive-note', 'portable-body')] } });
+    await subject.api.saveCloudSyncSettings(driveProfile, oldCredentials, password);
+    const originalVault = (await subject.configStore.read()).credentialEnvelope;
+    const busy = await subject.api.syncCloudNow();
+    assert.equal(busy.phase, 'error', 'a busy config lock yields instead of waiting in reverse lock order');
+    assert.equal(refreshes, 0); assert.equal(cloud.calls.length, 0);
+    assert.equal((await subject.configStore.read()).credentialEnvelope, originalVault);
+    unavailable = false;
+    assert.equal((await subject.api.syncCloudNow()).phase, 'saved');
+    assert.equal(refreshes, 1);
+    assert.ok(lockRequests.some(request => request.name === 'covelet.cloud.sync.v1' && request.ifAvailable));
+    assert.ok(tokens.length > 0 && tokens.every(token => token === nextCredentials.token));
+    const vault = (await subject.configStore.read()).credentialEnvelope;
+    assert.deepEqual(JSON.parse(decoder.decode(await decryptCloudPayload(encoder.encode(vault), password))).credentials, nextCredentials);
+    assert.deepEqual(subject.sessionStore.value.secrets, nextCredentials);
+    const portable = await subject.syncDataStore.snapshot();
+    assert.ok(!JSON.stringify(portable).includes('full-access'));
+    assert.ok(!JSON.stringify(portable).includes('full-refresh'));
+    assert.equal(portable.records.some(record => record.key === 'covelet.cloud.local.v1'), false);
+  } finally { await subject.close(); }
+});
 
 test('encrypted full-data sync preserves metadata and rejects invalid libraries before any cloud publication', async () => {
   const cloud = remote(), a = device(cloud, 'a'), b = device(cloud, 'b'), key = 'covelet.content.preferences.v1';
@@ -361,6 +408,77 @@ test('two encrypted WebDAV devices exchange edits, offline deletion, explicit co
     const putCount = cloud.calls.filter(call => call.method === 'PUT').length;
     await saved(a); await saved(b);
     assert.equal(cloud.calls.filter(call => call.method === 'PUT').length, putCount, 'unchanged repeated sync writes nothing');
+  } finally { await a.close(); await b.close(); }
+});
+
+// Exercise the production S3 adapter through the encrypted storage and sync
+// facade, while keeping every service response synthetic and deterministic.
+function strictS3(addressStyle) {
+  const profile = { provider: 's3', endpoint: 'https://s3.example.test:9000', bucket: 'private-sync', region: 'eu-central-1', addressStyle, prefix: 'acceptance' };
+  const objects = new Map(), calls = [];
+  let unknownPut = false;
+  const fetcher = async (address, request) => {
+    const url = new URL(address), path = decodeURIComponent(url.pathname);
+    const prefix = addressStyle === 'path' ? `/${profile.bucket}` : '';
+    assert.equal(url.origin, cloudOrigin(profile));
+    assert.ok(path === prefix || path.startsWith(prefix + '/'));
+    const key = path.slice(prefix.length).replace(/^\//, '');
+    calls.push({ url: address, method: request.method, key, body: request.body?.slice() });
+    assert.equal(request.credentials, 'omit'); assert.equal(request.redirect, 'error'); assert.equal(request.referrer, '');
+    assert.match(request.headers.authorization, /\/eu-central-1\/s3\/aws4_request/);
+    if (request.method === 'GET' && url.searchParams.get('list-type') === '2') {
+      const matching = [...objects].filter(([key]) => key.startsWith(url.searchParams.get('prefix')));
+      return new Response(`<ListBucketResult><IsTruncated>false</IsTruncated><EncodingType>url</EncodingType>${matching.map(([key, bytes]) =>
+        `<Contents><Key>${encodeURIComponent(key)}</Key><Size>${bytes.length}</Size></Contents>`).join('')}</ListBucketResult>`);
+    }
+    if (request.method === 'GET') return new Response(objects.get(key) || '', { status: objects.has(key) ? 200 : 404 });
+    assert.equal(request.method, 'PUT'); assert.equal(request.headers['if-none-match'], '*');
+    assert.equal(request.headers['x-amz-content-sha256'], createHash('sha256').update(request.body).digest('hex'));
+    if (objects.has(key)) return new Response('', { status: 412 });
+    objects.set(key, request.body.slice());
+    if (unknownPut) { unknownPut = false; throw new TypeError('synthetic S3 response lost after commit'); }
+    return new Response('', { status: 200 });
+  };
+  return { profile, calls, objects, secrets: { accessKeyId: 'SYNTHETIC-ACCESS', secretAccessKey: 'SYNTHETIC-SECRET' },
+    factory: (profile, secrets, options) => createCloudProvider(profile, secrets, { ...options, fetcher }),
+    set unknownPut(value) { unknownPut = value; } };
+}
+
+for (const addressStyle of ['path', 'virtual']) test(`two encrypted S3 devices using ${addressStyle} addressing round-trip edits, conflicts and interrupted retries`, async () => {
+  const cloud = strictS3(addressStyle), a = device(cloud, 'a'), b = device(cloud, 'b');
+  try {
+    const navigation = createEmptyState(); navigation.entries.push(site('s3-private-navigation'));
+    await a.localData.set({ [NAV]: { version: 1, state: navigation, snapshots: [] }, 'covelet.s3-note.v1': { body: 'Private S3 note before sync' } });
+    for (const subject of [a, b]) await subject.api.saveCloudSyncSettings(cloud.profile, cloud.secrets, password);
+    await saved(a); await saved(b);
+    assert.equal((await valueOf(b, NAV)).state.entries[0].id, 's3-private-navigation');
+    assert.equal((await valueOf(b, 'covelet.s3-note.v1')).body, 'Private S3 note before sync');
+    await b.localData.set({ 'covelet.s3-note.v1': { body: 'Private S3 edit from B' } }); await saved(b); await saved(a);
+    assert.equal((await valueOf(a, 'covelet.s3-note.v1')).body, 'Private S3 edit from B');
+    await a.localData.set({ 'covelet.s3-note.v1': { body: 'Concurrent S3 edit A' } });
+    await b.localData.set({ 'covelet.s3-note.v1': { body: 'Concurrent S3 edit B' } });
+    await saved(a); assert.equal((await b.api.syncCloudNow()).phase, 'conflict');
+    assert.equal((await valueOf(b, 'covelet.s3-note.v1')).body, 'Concurrent S3 edit B', 'unresolved conflict preserves local content');
+    assert.equal((await b.api.resolveCloudSyncConflicts('remote')).phase, 'saved'); await saved(a);
+    assert.equal((await valueOf(b, 'covelet.s3-note.v1')).body, 'Concurrent S3 edit A');
+    await b.localData.set({ 'covelet.s3-retry.v1': { body: 'Private S3 retry after restart' } }); cloud.unknownPut = true;
+    assert.equal((await b.api.syncCloudNow()).phase, 'error');
+    const pending = (await valueOf(b, 'covelet.data-sync.v1')).metadata.pending;
+    assert.ok(pending);
+    const committed = cloud.calls.filter(call => call.method === 'PUT').at(-1);
+    await b.api.lockCloudSync(); await b.sessionStore.clear();
+    assert.equal((await b.api.loadCloudSyncSettings()).unlocked, false);
+    await b.api.unlockCloudSync(cloud.secrets, password); await saved(b); await saved(a);
+    assert.equal((await valueOf(a, 'covelet.s3-retry.v1')).body, 'Private S3 retry after restart');
+    assert.equal((await valueOf(b, 'covelet.data-sync.v1')).metadata.pending, null);
+    assert.deepEqual(cloud.objects.get(committed.key), committed.body, 'retry keeps the previously committed ciphertext');
+    for (const bytes of cloud.objects.values()) {
+      assert.equal(decoder.decode(bytes).includes('Private S3'), false, 'portable records are encrypted');
+      assert.equal(decoder.decode(bytes).includes('SYNTHETIC-SECRET'), false, 'access credentials never enter remote objects');
+    }
+    const writes = cloud.calls.filter(call => call.method === 'PUT').length;
+    await saved(a); await saved(b);
+    assert.equal(cloud.calls.filter(call => call.method === 'PUT').length, writes, 'unchanged round trips do not write');
   } finally { await a.close(); await b.close(); }
 });
 

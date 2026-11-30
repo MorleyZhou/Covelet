@@ -127,7 +127,7 @@ export function createEmptyState() {
     ],
     settings: {
       theme: 'system', background: { kind: 'builtin', value: 'alpine' }, shade: 0, blur: 0,
-      width: 1120, iconSize: 64, gap: 24, columns: 8, showLabels: true, showClock: true, openNewTab: false, minimal: false,
+      width: 1600, iconSize: 64, gap: 24, columns: 12, showLabels: true, showClock: true, openNewTab: false, minimal: false,
       visualEnhancement: true, pages: [0],
     },
   };
@@ -223,7 +223,7 @@ function validateSettings(settings) {
   keys(settings, ['theme', 'background', 'shade', 'blur', 'width', 'iconSize', 'gap', 'columns', 'showLabels', 'showClock', 'openNewTab', 'minimal', 'visualEnhancement', 'adaptiveWallpaper', 'adaptIcons', 'pages', 'desktopPages'], tr("设置"));
   // Fill newly introduced preferences in old local configurations and backups.
   if (!Object.hasOwn(settings, 'showClock')) settings.showClock = true;
-  if (!Object.hasOwn(settings, 'columns')) settings.columns = 8;
+  if (!Object.hasOwn(settings, 'columns')) settings.columns = 12;
   if (!Object.hasOwn(settings, 'pages')) settings.pages = [0];
   if (!Array.isArray(settings.pages) || !settings.pages.length || settings.pages.length > MAX_DESKTOP_PAGE + 1
     || new Set(settings.pages).size !== settings.pages.length) fail(tr("主屏幕列表无效"));
@@ -629,6 +629,28 @@ export function appendReferencedWidget(input, extensionId, config, { page = 0 } 
   return { state: finish(state), widgetId };
 }
 
+// Import identities are transient: they keep same-name source folders apart
+// without adding paths or numeric suffixes to the user's visible titles.
+// Old callers may continue using the folder name itself as the identity.
+export function bookmarkImportFolders(folders) {
+  const invalid = () => fail(tr('导入文件夹无效。'));
+  if (!Array.isArray(folders) || folders.length > MAX_ENTRIES) invalid();
+  const checked = new Map();
+  for (const folder of folders) {
+    if (!folder || typeof folder !== 'object' || Array.isArray(folder)
+      || Object.keys(folder).some((key) => !['key', 'name', 'originalPath'].includes(key))
+      || typeof folder.name !== 'string' || !folder.name.trim() || folder.name.length > MAX_NAME
+      || /[\u0000-\u001f\u007f]/u.test(folder.name)) invalid();
+    const keyed = Object.hasOwn(folder, 'key'), key = keyed ? folder.key : folder.name;
+    if (keyed && (typeof key !== 'string' || !key || key.length > MAX_NAME || /[\s\u0000-\u001f\u007f]/u.test(key))
+      || checked.has(key)) invalid();
+    if (Object.hasOwn(folder, 'originalPath') && (typeof folder.originalPath !== 'string'
+      || folder.originalPath.length > 64 * (MAX_NAME + 3) || /[\u0000-\u001f\u007f]/u.test(folder.originalPath))) invalid();
+    checked.set(key, { name: folder.name.trim(), originalPath: folder.originalPath || folder.name });
+  }
+  return checked;
+}
+
 export function parseBookmarks(html, { readMetadata = false } = {}) {
   if (typeof readMetadata !== 'boolean') fail(tr('导入计划无效或条目过多'));
   if (typeof html !== 'string') fail(tr('请选择浏览器导出的书签 HTML 文件。'));
@@ -642,20 +664,16 @@ export function parseBookmarks(html, { readMetadata = false } = {}) {
   const list = template.content.querySelector('dl');
   if (!list) fail(tr('请选择浏览器导出的书签 HTML 文件。'));
   const plan = { folders: [], sites: [], invalid: [], duplicateCount: 0 };
-  const folderNames = new Set();
   const shortName = (value, fallback) => String(value ?? '').replace(/[\u0000-\u001f\u007f]/gu, ' ').trim().slice(0, MAX_NAME) || fallback;
   const folder = (path) => {
     const originalPath = path.join(' / ');
-    const base = shortName(originalPath, tr('未命名文件夹'));
-    let label = base, count = 2;
-    while (folderNames.has(label)) {
-      const suffix = ` (${count++})`;
-      label = `${base.slice(0, MAX_NAME - suffix.length)}${suffix}`;
-    }
-    folderNames.add(label);
-    plan.folders.push({ name: label, originalPath });
+    // Flatten nesting without changing the user's folder title. The full
+    // source path is preview context, never the imported display name.
+    const label = shortName(path.at(-1), tr('未命名文件夹'));
+    const key = `bookmark-folder-${plan.folders.length + 1}`;
+    plan.folders.push({ key, name: label, originalPath });
     if (plan.folders.length + plan.sites.length > MAX_ENTRIES) fail(tr("导入条目不能超过 {0}", [MAX_ENTRIES]));
-    return label;
+    return key;
   };
   const walk = (node, path = [], parentName = null, depth = 0) => {
     if (depth > 64) fail(tr('书签文件夹层级过深，请减少层级后重试。'));
@@ -723,7 +741,7 @@ export function parseBookmarks(html, { readMetadata = false } = {}) {
   walk(list);
   if (!plan.sites.length && !plan.invalid.length) fail(tr('文件中没有可导入的书签。'));
   const populatedFolders = new Set(plan.sites.map((site) => site.folder).filter((folderName) => folderName !== null));
-  plan.folders = plan.folders.filter((folder) => populatedFolders.has(folder.name));
+  plan.folders = plan.folders.filter((folder) => populatedFolders.has(folder.key));
   const seen = new Set();
   for (const site of plan.sites) {
     const key = site.url;
@@ -738,13 +756,8 @@ export function applyBookmarkImport(input, plan, groupId = 'group-home') {
   if (groupId !== 'group-home') fail(tr("导入目标桌面不存在"));
   object(plan, tr("导入计划"));
   if (!Array.isArray(plan.folders) || !Array.isArray(plan.sites) || plan.folders.length + plan.sites.length > MAX_ENTRIES) fail(tr("导入计划无效或条目过多"));
-  const folders = new Map(state.entries.filter((item) => item.groupId === groupId && item.type === 'folder').map((item) => [item.name, item.id]));
-  const declared = new Set();
-  for (const item of plan.folders) {
-    object(item, tr("导入文件夹")); const label = name(item.name, tr("文件夹名称"));
-    if (declared.has(label)) fail(tr("导入计划中的文件夹名称重复"));
-    declared.add(label);
-  }
+  const localFolders = state.entries.filter((item) => item.groupId === groupId && item.type === 'folder');
+  const folders = new Map(), reusedFolders = new Set(), declared = bookmarkImportFolders(plan.folders);
   const seen = new Set(state.entries.filter((entry) => entry.type === 'site').map((entry) => entry.url));
   for (const item of plan.sites) {
     object(item, tr("导入网址"));
@@ -753,8 +766,11 @@ export function applyBookmarkImport(input, plan, groupId = 'group-home') {
     if (seen.has(url)) continue;
     seen.add(url);
     if (item.folder !== null && !folders.has(item.folder)) {
-      const id = newId('folder');
-      state.entries.push({ id, type: 'folder', name: item.folder, groupId, parentId: null, icon: letterIcon(item.folder), order: state.entries.filter((entry) => entry.groupId === groupId && entry.parentId === null).length });
+      const folderName = declared.get(item.folder).name;
+      const existing = localFolders.find((folder) => folder.name === folderName && !reusedFolders.has(folder.id));
+      const id = existing?.id ?? newId('folder');
+      if (existing) reusedFolders.add(id);
+      else state.entries.push({ id, type: 'folder', name: folderName, groupId, parentId: null, icon: letterIcon(folderName), order: state.entries.filter((entry) => entry.groupId === groupId && entry.parentId === null).length });
       folders.set(item.folder, id);
     }
     const parentId = item.folder === null ? null : folders.get(item.folder);

@@ -22,13 +22,23 @@ export function extensionOutputDirectory(browser, mode = 'production') {
   if (typeof mode !== 'string' || !/^[a-z\d][a-z\d_-]{0,63}$/iu.test(mode)) throw Error('Unsafe extension build mode.');
   return `${directory}${mode === 'production' ? '' : mode === 'development' ? '-dev' : `-${mode}`}`;
 }
-export function extensionManifest(baseline, browser) {
+export function extensionManifest(baseline, browser, { googleClientId = '' } = {}) {
   extensionDirectory(browser);
   if (baseline?.manifest_version !== 3) throw Error('Covelet requires Manifest V3.');
   const manifest = structuredClone(baseline);
+  if (typeof googleClientId !== 'string' || googleClientId && !/^[a-zA-Z0-9_-]+\.apps\.googleusercontent\.com$/.test(googleClientId)) throw Error('Invalid public Google OAuth client ID.');
+  if (browser === 'chrome' && googleClientId) manifest.oauth2 = {
+    client_id: googleClientId, scopes: ['https://www.googleapis.com/auth/drive.appdata'],
+  };
   if (browser === 'firefox') {
+    delete manifest.oauth2;
     delete manifest.minimum_chrome_version;
     manifest.permissions = manifest.permissions.filter(permission => permission !== 'favicon');
+    // Firefox does not support identity as an optional API permission.
+    if (manifest.optional_permissions.includes('identity')) {
+      manifest.optional_permissions = manifest.optional_permissions.filter(permission => permission !== 'identity');
+      manifest.permissions.push('identity');
+    }
     manifest.background = { scripts: ['background.js'], type: 'module' };
     manifest.browser_specific_settings = { gecko: {
       id: FIREFOX_ID, strict_min_version: FIREFOX_MIN_VERSION,

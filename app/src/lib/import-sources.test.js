@@ -26,7 +26,7 @@ test('historical Raindrop attributes preserve known and unknown fields while ord
   assert.equal(Object.hasOwn(plan.sites[2], 'metadata'), false);
   assert(ordinary.sites.every((item) => !Object.hasOwn(item, 'metadata')));
   assert.equal(plan.sites[0].url, 'https://example.com/article?part=a&view=full#section');
-  assert.equal(plan.sites[0].folder, 'Research');
+  assert.equal(plan.folders.find((folder) => folder.key === plan.sites[0].folder).name, 'Research');
   assert(!JSON.stringify(plan).includes('This is a highlight'));
 });
 
@@ -38,12 +38,15 @@ test('OneTab plain serializer keeps URL pipes, title pipes, order, groups and li
     ['https://example.net/three', '第三页', 4], ['https://example.edu/', 'example.edu', 6],
   ]);
   assert.deepEqual(plan.folders.map((folder) => folder.name), ['OneTab 组 1', 'OneTab 组 2', 'OneTab 组 3']);
-  const renamed = structuredClone(plan), oldName = renamed.folders[1].name;
+  const renamed = structuredClone(plan);
   renamed.folders[1].name = 'Edited group';
-  for (const item of renamed.sites) if (item.folder === oldName) item.folder = 'Edited group';
   const prepared = prepareImport(createEmptyState(), renamed);
   assert.equal(prepared.state.entries.find((entry) => entry.url === 'https://example.net/three').parentId,
     prepared.state.entries.find((entry) => entry.name === 'Edited group').id);
+  const repeatedNames = structuredClone(plan);
+  repeatedNames.folders.forEach((folder) => { folder.name = 'Shared'; });
+  const repeated = prepareImport(createEmptyState(), repeatedNames);
+  assert.equal(repeated.state.entries.filter((entry) => entry.type === 'folder' && entry.name === 'Shared').length, 3);
 });
 
 test('source parsing stays inert with hostile attributes/resources and never extracts DD or Markdown links', async (t) => {

@@ -3,6 +3,7 @@ import test from 'node:test';
 import { JSDOM } from 'jsdom';
 import { bookmarkExportScopes, serializeBookmarkExport } from './bookmark-export.js';
 import { createEmptyState, parseBookmarks } from './model.js';
+import { prepareImport } from './import-plan.js';
 
 globalThis.DOMParser = new JSDOM('').window.DOMParser;
 
@@ -50,4 +51,15 @@ test('page and folder scopes export only their own links and reject empty or hid
   assert.deepEqual(read('page:1').sites.map(({ name }) => name), ['个人链接']);
   assert.deepEqual(read('folder:work').sites.map(({ name }) => name), ['常用']);
   for (const scope of ['page:2', 'folder:private-folder', 'folder:missing']) assert.throws(() => read(scope), /没有可导出的网站/);
+});
+
+test('export and reimport preserve duplicate folder titles and their distinct children', () => {
+  const state = createEmptyState();
+  state.entries = [folder('one', '原始 / 名称', 0, 0), folder('two', '原始 / 名称', 0, 1),
+    site('first', 'First', 'https://first.example/', 0, 0, 'one'), site('second', 'Second', 'https://second.example/', 0, 0, 'two')];
+  const html = serializeBookmarkExport(state, { scope: 'all', hiddenKeys: new Set(), pageLabel });
+  const imported = prepareImport(createEmptyState(), parseBookmarks(html)).state;
+  assert.deepEqual(imported.entries.filter((entry) => entry.type === 'folder').map(({ name }) => name), ['原始 / 名称', '原始 / 名称']);
+  assert.notEqual(imported.entries.find((entry) => entry.url === 'https://first.example/').parentId,
+    imported.entries.find((entry) => entry.url === 'https://second.example/').parentId);
 });

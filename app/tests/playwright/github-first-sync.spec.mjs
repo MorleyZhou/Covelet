@@ -28,15 +28,13 @@ async function installGithubFixture(context, { objects, writes, onPut }) {
 }
 
 async function githubSetup(form) {
-  await form.getByRole('button', { name: 'GitHub', exact: true }).click();
-  await form.getByRole('button', { name: '下一步', exact: true }).click();
+  await form.getByRole('combobox', { name: '选择存储', exact: true }).selectOption('github');
   await form.getByLabel('仓库所有者', { exact: true }).fill('covelet-qa');
   await form.getByLabel('仓库名称', { exact: true }).fill('first-sync');
   await form.getByLabel('保存目录', { exact: true }).fill('fixture');
   await form.getByLabel('GitHub 访问令牌', { exact: true }).fill(token);
   await form.getByRole('button', { name: '测试连接', exact: true }).click();
   await expect(form.locator('.cloud-action-feedback')).toHaveText('连接通过，可访问仓库');
-  await form.getByRole('button', { name: '下一步', exact: true }).click();
   await form.getByLabel('同步密码', { exact: true }).fill(password);
 }
 
@@ -64,7 +62,7 @@ test('GitHub first sync can be dismissed, reports a failed upload and retries th
     await expect(toast().getByText('测试通过', { exact: true })).toBeVisible();
     await form.getByRole('button', { name: '保存并同步', exact: true }).click();
     await expect.poll(() => writes.length).toBe(1);
-    await expect(form.locator('.cloud-setup-steps')).toHaveCount(0);
+    await expect(form.locator('.cloud-provider-select')).toHaveCount(0);
     await expect(feedback()).toContainText('正在同步…');
     const dialog = page.getByRole('dialog', { name: '自备存储同步', exact: true });
     await expect(dialog.getByRole('button', { name: '关闭', exact: true })).toBeEnabled();
@@ -106,7 +104,7 @@ test('GitHub first sync can be dismissed, reports a failed upload and retries th
     await expect(dialog).toBeVisible();
     expect(await layout()).toEqual(beforeDismiss);
     await expect(feedback()).toHaveText('存储服务暂时无法完成请求。请稍后重试。');
-    await expect(form.locator('.cloud-setup-steps')).toHaveCount(0);
+    await expect(form.locator('.cloud-provider-select')).toHaveCount(0);
     await form.getByRole('button', { name: '重试', exact: true }).click();
     await expect(feedback()).toContainText(/同步完成 · \d{1,2}:\d{2}/, { timeout: 45_000 });
     await expect(toast().getByText('同步成功', { exact: true })).toBeVisible();

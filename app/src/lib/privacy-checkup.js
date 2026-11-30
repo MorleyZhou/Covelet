@@ -36,6 +36,7 @@ export function permissionPurpose(permission) {
     tabs: tr('授权后可按标题和网址搜索打开的普通标签页，并切换或关闭选中的标签。'),
     history: tr('授权后仅按输入词读取浏览器历史。结果不会保存或同步。'),
     bookmarks: tr('授权后可搜索浏览器书签。不会修改书签，也不会保存或同步搜索结果。'),
+    identity: tr('点击网盘授权后登录所选服务，获取仅用于同步的访问令牌。'),
     notifications: tr('旧版时钟使用的通知权限，当前版本不再发送通知。'),
   }[permission] || tr('此权限由当前扩展声明；请在浏览器扩展详情中核对用途。');
 }
@@ -51,6 +52,7 @@ export function permissionLabel(permission) {
     tabs: tr('打开的标签页'),
     history: tr('浏览历史'),
     bookmarks: tr('浏览器书签'),
+    identity: tr('网盘授权'),
     notifications: tr('通知'),
   }[permission] || permission;
 }

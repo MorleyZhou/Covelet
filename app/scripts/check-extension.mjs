@@ -39,8 +39,14 @@ for (const locale of ['en', 'zh_CN', 'zh_TW', 'ja', 'ko', 'de', 'fr', 'ru']) {
 }
 assert.deepEqual(manifest.chrome_url_overrides, { newtab: "newtab.html" });
 assert.deepEqual([...manifest.permissions].sort(), browser === 'chrome'
-  ? ['activeTab', 'alarms', 'favicon', 'scripting', 'search', 'storage'] : ['activeTab', 'alarms', 'scripting', 'search', 'storage']);
-assert.deepEqual(manifest.optional_permissions, ['tabs', 'history', 'bookmarks']);
+  ? ['activeTab', 'alarms', 'favicon', 'scripting', 'search', 'storage'] : ['activeTab', 'alarms', 'identity', 'scripting', 'search', 'storage']);
+assert.deepEqual(manifest.optional_permissions, browser === 'chrome' ? ['tabs', 'history', 'bookmarks', 'identity'] : ['tabs', 'history', 'bookmarks']);
+if (manifest.oauth2) {
+  assert.equal(browser, 'chrome');
+  assert.match(manifest.oauth2.client_id, /^[a-zA-Z0-9_-]+\.apps\.googleusercontent\.com$/);
+  assert.deepEqual(manifest.oauth2.scopes, ['https://www.googleapis.com/auth/drive.appdata']);
+  assert.deepEqual(Object.keys(manifest.oauth2).sort(), ['client_id', 'scopes']);
+}
 assert.deepEqual(manifest.action, { default_title: '__MSG_actionTitle__', default_popup: 'popup.html' });
 assert.deepEqual(manifest.commands, { 'open-search': { description: '__MSG_searchShortcutTitle__' } });
 assert.deepEqual(manifest.background, browser === 'chrome'
@@ -65,7 +71,7 @@ function hasToolDependencies(metadata) {
 
 assert.deepEqual(Object.keys(manifest).sort(), [
   "chrome_url_overrides", "content_security_policy", "default_locale", "description", "icons", "manifest_version",
-  ...(browser === 'chrome' ? ['minimum_chrome_version'] : ['browser_specific_settings']), "name", "permissions", "host_permissions", "optional_host_permissions", "optional_permissions", "action", "commands", "background", "version",
+  ...(browser === 'chrome' ? ['minimum_chrome_version'] : ['browser_specific_settings']), ...(manifest.oauth2 ? ['oauth2'] : []), "name", "permissions", "host_permissions", "optional_host_permissions", "optional_permissions", "action", "commands", "background", "version",
 ].sort(), "Unexpected manifest capability: review host access, settings overrides, background or peripheral integrations.");
 
 const csp = new Map();

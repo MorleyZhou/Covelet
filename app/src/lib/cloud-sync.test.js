@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createWebdavProvider } from './cloud-webdav.js';
 import { createCloudProvider } from './cloud-providers.js';
-import { cloudProviderLabel, SYNC_PROVIDERS, SYNC_SETUP_STEPS } from './cloud-connection.js';
+import { cloudProviderLabel, SYNC_PROVIDERS } from './cloud-connection.js';
 import { createCloudSync, supportsCloudSync } from './cloud-sync.js';
 import { createSyncWasm } from './sync-wasm.js';
 import { createEmptyState } from './model.js';
@@ -74,6 +74,91 @@ function device(remote, id, options = {}) {
 }
 
 async function configure(subject, options = {}) { return subject.api.saveCloudSyncSettings(profile, secrets, password, options); }
+
+const driveProfile = { provider: 'onedrive', clientId: 'public-test-client', prefix: 'oauth-sync-tests' };
+const driveCredentials = (time, token = 'synthetic-old-access', refreshToken = 'synthetic-old-refresh') => ({
+  token, refreshToken, expiresAt: String(time), authMode: 'pkce',
+});
+
+test('drive tokens refresh at a sync boundary and rotated credentials persist only in the encrypted vault and session', async () => {
+  const remote = cloud(), clock = 1_800_000_000_000, original = driveCredentials(clock - 1), next = driveCredentials(clock + 3600_000, 'synthetic-new-access', 'synthetic-new-refresh');
+  let refreshes = 0;
+  const subject = device(remote, 'a', { now: () => clock, refreshToken: async (profile, credentials, options) => {
+    refreshes++; assert.deepEqual(profile, driveProfile); assert.deepEqual(credentials, original);
+    await options.beforeRequest('https://login.microsoftonline.com'); return next;
+  } });
+  await subject.api.saveCloudSyncSettings(driveProfile, original, password);
+  await subject.api.loadCloudSyncSettings();
+  assert.equal(refreshes, 0, 'save and settings rendering remain local');
+  assert.equal((await subject.api.syncCloudNow()).phase, 'saved');
+  assert.equal(refreshes, 1);
+  assert.deepEqual(subject.sessionStore.value.secrets, next);
+  const envelope = subject.configStore.value.credentialEnvelope;
+  assert.deepEqual(JSON.parse(decode(await decryptCloudPayload(encode(envelope), password))).credentials, next);
+  const publicConfig = JSON.stringify(subject.configStore.value), status = JSON.stringify(subject.api.getCloudSyncStatus());
+  for (const value of [original.token, original.refreshToken, next.token, next.refreshToken, password]) {
+    assert.ok(!publicConfig.includes(value)); assert.ok(!status.includes(value));
+  }
+  await subject.api.saveCloudSyncSettings(driveProfile, original, password, { autoSync: true, onlyIfCurrent: true });
+  assert.equal(subject.configStore.value.autoSync, true, 'first-sync auto-enable survives token rotation');
+  await subject.api.lockCloudSync();
+  await subject.api.unlockCloudSync(undefined, password);
+  assert.deepEqual(subject.sessionStore.value.secrets, next);
+  assert.equal(refreshes, 1, 'local password unlock does not refresh a still-valid token');
+});
+
+test('refresh preserves pending ciphertext and metadata and invalidates old connection proof', async () => {
+  const remote = cloud(); let clock = 1_800_000_000_000;
+  const original = driveCredentials(clock + 3600_000), next = driveCredentials(clock + 7200_000, 'new-access', 'new-refresh');
+  const subject = device(remote, 'a', { now: () => clock, refreshToken: async () => next });
+  await subject.api.saveCloudSyncSettings(driveProfile, original, password);
+  remote.failWrites = true;
+  assert.equal((await subject.api.syncCloudNow()).phase, 'error');
+  const pending = subject.configStore.value.metadata;
+  assert.ok(pending.pending?.body);
+  clock += 3600_000;
+  await subject.api.testCloudConnection();
+  assert.deepEqual(subject.configStore.value.metadata, pending, 'refresh changes no causal clock or unpublished ciphertext');
+  assert.deepEqual(subject.sessionStore.value.secrets, next);
+  assert.equal(subject.sessionStore.value.connectionTest.scope, 'directory-read');
+});
+
+test('locking during a drive refresh rejects its late result without restoring a session or changing the vault', async () => {
+  const remote = cloud(), clock = 1_800_000_000_000;
+  let entered, release;
+  const started = new Promise(resolve => { entered = resolve; }), gate = new Promise(resolve => { release = resolve; });
+  const subject = device(remote, 'a', { now: () => clock, refreshToken: async () => {
+    entered(); await gate; return driveCredentials(clock + 3600_000, 'late-access', 'late-refresh');
+  } });
+  await subject.api.saveCloudSyncSettings(driveProfile, driveCredentials(clock - 1), password);
+  const savedConfig = subject.configStore.value;
+  const syncing = subject.api.syncCloudNow();
+  await started; await subject.api.lockCloudSync(); release();
+  assert.equal((await syncing).code, 'CLOUD_LOCKED');
+  assert.equal(subject.sessionStore.value, null);
+  assert.deepEqual(subject.configStore.value, savedConfig);
+  assert.equal(remote.calls.length, 0);
+});
+
+test('a denied token origin blocks refresh before token exchange and preserves credentials', async () => {
+  const remote = cloud(), clock = 1_800_000_000_000; let exchanged = false;
+  const original = driveCredentials(clock - 1);
+  const subject = device(remote, 'a', { now: () => clock, hasPermission: async origin => origin === 'https://graph.microsoft.com',
+    refreshToken: async (_, __, options) => { await options.beforeRequest('https://login.microsoftonline.com'); exchanged = true; return driveCredentials(clock + 3600_000); } });
+  await subject.api.saveCloudSyncSettings(driveProfile, original, password);
+  assert.equal((await subject.api.syncCloudNow()).code, 'CLOUD_PERMISSION');
+  assert.equal(exchanged, false); assert.deepEqual(subject.sessionStore.value.secrets, original);
+  assert.equal(remote.calls.length, 0);
+});
+
+test('each Dropbox transport origin is checked even when the primary API is granted', async () => {
+  const remote = cloud(), clock = 1_800_000_000_000; let contacted = false;
+  const subject = device(remote, 'a', { now: () => clock, hasPermission: async origin => origin === 'https://api.dropboxapi.com',
+    providerFactory: (_, __, options) => ({ async list() { await options.beforeRequest('https://content.dropboxapi.com'); contacted = true; return []; } }) });
+  await subject.api.saveCloudSyncSettings({ provider: 'dropbox', prefix: 'private' }, { token: 'manual-token', authMode: 'manual' }, password);
+  assert.equal((await subject.api.syncCloudNow()).code, 'CLOUD_PERMISSION');
+  assert.equal(contacted, false);
+});
 
 test('worker sync status is displayed in the receiving page language', () => {
   const { api } = device(cloud(), 'a');
@@ -598,11 +683,10 @@ test('safe WebDAV status and transport messages survive the public sync boundary
   }
 });
 
-test('WebDAV remains the default channel and only OSS retains an individual Beta label; setup exposes independent steps', () => {
+test('WebDAV remains the default provider and provider labels omit Beta badges', () => {
   assert.equal(SYNC_PROVIDERS[0], 'webdav'); assert.equal(cloudProviderLabel('webdav'), 'WebDAV');
-  assert.equal(cloudProviderLabel('oss'), '阿里云 OSS（Beta）');
-  for (const provider of ['r2', 'github', 'gitlab']) assert.doesNotMatch(cloudProviderLabel(provider), /Beta/);
-  assert.deepEqual(SYNC_SETUP_STEPS, ['channel', 'connection-test', 'sync-password', 'first-sync']);
+  assert.equal(cloudProviderLabel('oss'), '阿里云 OSS');
+  for (const provider of SYNC_PROVIDERS) assert.doesNotMatch(cloudProviderLabel(provider), /Beta/);
 });
 
 test('safe adapter transport errors survive the public connection-test boundary for all four storage channels', async () => {

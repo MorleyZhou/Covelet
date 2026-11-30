@@ -48,8 +48,9 @@ export async function fillSecret(form, name, value) {
 }
 export async function configure(page, provider, config, token, password, { adoptInitialCloud = false } = {}) {
   const form = await settings(page);
-  await form.locator('.cloud-channel-option').filter({ hasText: providerNames[provider] }).click();
-  await form.getByRole('button', { name: '下一步', exact: true }).click();
+  const providerSelect = form.getByRole('combobox', { name: '选择存储', exact: true });
+  await expect(providerSelect.locator('option')).toHaveCount(9);
+  await providerSelect.selectOption(provider);
   const fill = (name, value) => form.getByLabel(name, { exact: true }).fill(value);
   const secret = (name, value) => fillSecret(form, name, value);
   if (provider === 'github') {
@@ -71,10 +72,9 @@ export async function configure(page, provider, config, token, password, { adopt
   }
   await form.getByRole('button', { name: '测试连接', exact: true }).click();
   await expect(form.locator('.cloud-action-feedback')).toHaveText(/^连接通过，/, { timeout: 45_000 });
-  await form.getByRole('button', { name: '下一步', exact: true }).click();
   await secret('同步密码', password);
   await form.getByRole('button', { name: '保存并同步', exact: true }).click();
-  await expect(form.locator('.cloud-setup-steps')).toHaveCount(0, { timeout: 90_000 });
+  await expect(form.locator('.cloud-provider-select')).toHaveCount(0, { timeout: 90_000 });
   const feedback = form.locator('.cloud-action-feedback');
   await expect(feedback).toContainText(adoptInitialCloud ? /同步完成 ·|有冲突待处理/ : '同步完成 ·', { timeout: 90_000 });
   if (adoptInitialCloud && (await feedback.innerText()).includes('有冲突待处理')) await chooseCloud(form);

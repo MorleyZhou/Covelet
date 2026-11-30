@@ -17,7 +17,7 @@ import './import-plan.css';
 const MERGE_PAGE_SIZE = 20;
 const SOURCE_PAGE_SIZE = 100;
 
-export default function BookmarkImport({ state, preferences, initialPlan = null, initialPage = 0, columns = 8, pageLabel, onApply, onClose, onBusyChange }) {
+export default function BookmarkImport({ state, preferences, initialPlan = null, initialPage = 0, columns = 12, pageLabel, onApply, onClose, onBusyChange }) {
   const presentation = useContext(PresentationContext);
   const [plan, setPlan] = useState(initialPlan), [text, setText] = useState(''), [query, setQuery] = useState('');
   const [selected, setSelected] = useState(() => new Set(initialPlan?.sites.map((_, index) => index) ?? []));
@@ -37,10 +37,15 @@ export default function BookmarkImport({ state, preferences, initialPlan = null,
     setPlan(initialPlan); setSelected(new Set(initialPlan?.sites.map((_, index) => index) ?? [])); setQuery(''); setError(''); setMergePage(0); setSourcePage(0);
   }, [initialPlan]);
   const enhanced = ['raindrop-html', 'onetab-text'].includes(plan?.source?.format);
-  const effectivePlan = useMemo(() => !plan || plan.source?.format !== 'onetab-text' ? plan : ({ ...plan,
-    folders: plan.folders.map((folder) => ({ ...folder, name: groupNames[folder.name] ?? folder.name, originalPath: groupNames[folder.name] ?? folder.name })),
-    sites: plan.sites.map((site) => ({ ...site, folder: site.folder === null ? null : groupNames[site.folder] ?? site.folder })),
-  }), [plan, groupNames]);
+  const effectivePlan = useMemo(() => {
+    if (!plan || plan.source?.format !== 'onetab-text') return plan;
+    const folderKeys = new Map(plan.folders.map((folder, index) => [folder.key ?? folder.name, folder.key ?? `onetab-folder-${index + 1}`]));
+    return { ...plan,
+      folders: plan.folders.map((folder) => ({ ...folder, key: folderKeys.get(folder.key ?? folder.name),
+        name: groupNames[folder.key ?? folder.name] ?? folder.name, originalPath: groupNames[folder.key ?? folder.name] ?? folder.name })),
+      sites: plan.sites.map((site) => ({ ...site, folder: site.folder === null ? null : folderKeys.get(site.folder) ?? site.folder })),
+    };
+  }, [plan, groupNames]);
   const guarded = presentation.active && (enhanced || pasteFormat !== 'links');
   const changed = state.revision !== openedRevision.current || enhanced && preferences.revision !== openedPreferencesRevision.current;
   const pages = useMemo(() => [...new Set([...state.settings.pages, initialPage, ...state.entries.filter((entry) => entry.parentId === null && !entry.detached).map((entry) => entry.page ?? 0)])].sort((a, b) => a - b), [state, initialPage]);
@@ -80,7 +85,8 @@ export default function BookmarkImport({ state, preferences, initialPlan = null,
     return (plan?.sites ?? []).map((site, index) => {
       const checked = selected.has(index), duplicate = existing.has(site.url) || seen.has(site.url);
       if (checked) seen.add(site.url);
-      return { index, name: site.name, url: site.url, folder: site.folder, originalFolder: plan.folders.find((folder) => folder.name === site.folder)?.originalPath || site.folder || '', selected: checked, duplicate, willAdd: checked && (!skipDuplicates || !duplicate) };
+      const folder = plan.folders.find((folder) => (folder.key ?? folder.name) === site.folder);
+      return { index, name: site.name, url: site.url, folder: site.folder, originalFolder: folder?.originalPath || folder?.name || '', selected: checked, duplicate, willAdd: checked && (!skipDuplicates || !duplicate) };
     });
   }, [state, plan, selected, skipDuplicates, guarded]);
   const search = query.trim().toLocaleLowerCase();
@@ -187,13 +193,13 @@ export default function BookmarkImport({ state, preferences, initialPlan = null,
       </div>
       <p className="hint">{tr('支持 Chrome、Firefox 和 Edge 导出的书签 HTML 文件，仅在本机处理。')}</p>
       <Disclosure title={tr('导入提示')}>
-        <p className="hint">{tr('使用浏览器导出的书签 HTML。嵌套文件夹会展平成路径名称；无效地址会列出并跳过。')}</p>
+        <p className="hint">{tr('使用浏览器导出的书签 HTML。嵌套文件夹会平铺显示并保留原名称；无效地址会列出并跳过。')}</p>
         <p className="hint">{tr('取消「跳过重复网址」后，相同网址也会重复添加；已有网址不会被替换。')}</p>
       </Disclosure>
       {plan && <>
         {plan.source?.format === 'onetab-text' && <fieldset className="import-group-names" disabled={busy}>
           <legend>{tr('导入组名')}</legend>{plan.folders.map((folder, index) => <label key={index}>{tr('第 {0} 组', [formatNumber(index + 1)])}
-            <Input maxLength={200} value={groupNames[folder.name] ?? folder.name} onChange={(event) => setGroupNames((current) => ({ ...current, [folder.name]: event.target.value }))} /></label>)}
+            <Input maxLength={200} value={groupNames[folder.key ?? folder.name] ?? folder.name} onChange={(event) => setGroupNames((current) => ({ ...current, [folder.key ?? folder.name]: event.target.value }))} /></label>)}
         </fieldset>}
         <div className="bookmark-import-target">
           <Select label={tr('目标主屏幕')} value={String(page)} onChange={(value) => setPage(Number(value))} disabled={busy || targetFolderId !== 'original'} options={pages.map((value, index) => ({ value: String(value), label: pageLabel?.(value) || tr('第 {0} 屏', [formatNumber(index + 1)]) }))} />

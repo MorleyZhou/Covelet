@@ -56,17 +56,16 @@ async function finishOperation(browser, { conflict = false } = {}) {
 async function sync(browser, options) { await openSettings(browser); await button(browser, '立即同步'); await finishOperation(browser, options); }
 async function configure(browser, config, password) {
   await openSettings(browser);
-  await clickExpression(browser, "Array.from(document.querySelectorAll('.cloud-channel-option')).find(e=>e.textContent.includes('Cloudflare R2'))");
-  await button(browser, '下一步');
+  assert.equal(await browser.evaluate("(() => { const select=document.querySelector('select.cloud-provider-select'); if(!select || select.disabled) throw Error('Storage selector unavailable'); select.value='r2'; select.dispatchEvent(new Event('change',{bubbles:true})); return select.options.length; })()"), 9);
+  await delay(100);
   for (const [name, value] of [['账户 API 地址', config.endpoint], ['Bucket 名称', config.bucket], ['保存目录', config.prefix], ['Access Key ID', config.accessKeyId], ['Secret Access Key', config.secretAccessKey]]) await fill(browser, name, value);
   if (config.sessionToken) { await clickExpression(browser, "Array.from(document.querySelectorAll('.cloud-sync-form button')).find(e=>e.textContent.trim()==='临时安全令牌')"); await fill(browser, '临时安全令牌', config.sessionToken); }
   await button(browser, '测试连接');
   await wait(browser, "document.querySelector('.cloud-action-feedback')?.textContent.includes('连接通过')", 'R2 connection test');
-  await button(browser, '下一步');
   await fill(browser, '同步密码', password);
   if (await browser.evaluate("document.querySelector('.cloud-sync-form [role=switch]')?.getAttribute('aria-checked')==='true'")) await clickExpression(browser, "document.querySelector('.cloud-sync-form [role=switch]')");
   await button(browser, '保存并同步');
-  await wait(browser, "!document.querySelector('.cloud-setup-steps') && Boolean(Array.from(document.querySelectorAll('.cloud-sync-actions button')).find(e=>e.textContent.trim()==='立即同步' && !e.disabled))", 'Initial sync');
+  await wait(browser, "!document.querySelector('.cloud-provider-select') && Boolean(Array.from(document.querySelectorAll('.cloud-sync-actions button')).find(e=>e.textContent.trim()==='立即同步' && !e.disabled))", 'Initial sync');
   if (await browser.evaluate("document.querySelector('.cloud-action-feedback')?.dataset.tone==='error'")) throw Error('Initial sync failed');
   await escape(browser);
 }

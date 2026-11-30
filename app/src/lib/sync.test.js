@@ -33,7 +33,7 @@ test('causal registers merge independent records and setting fields without devi
   assert.deepEqual(materializeState(documents(b, a)).entries.map((entry) => entry.id), merged.entries.map((entry) => entry.id), 'ties are independent of read order');
 });
 
-test('column preference survives packed browser-sync round trips and legacy replicas use eight columns', async () => {
+test('column preference survives packed browser-sync round trips and legacy replicas use twelve columns', async () => {
   const initial = createEmptyState();
   const changed = structuredClone(initial); changed.settings.columns = 10;
   const replica = recordChanges(createReplica('columns-device'), initial, changed);
@@ -44,7 +44,7 @@ test('column preference survives packed browser-sync round trips and legacy repl
   assert.equal(remote.settings.columns, 10);
   assert.equal(portableState(remote).settings.columns, 10);
   const legacy = structuredClone(replica); delete legacy.records['s:columns'];
-  assert.equal(materializeState(documents(legacy)).settings.columns, 8);
+  assert.equal(materializeState(documents(legacy)).settings.columns, 12);
   const reset = structuredClone(remote); reset.settings.columns = 8;
   const resetReplica = recordChanges(replica, remote, reset, incoming.documents);
   assert.equal(materializeState(documents(resetReplica)).settings.columns, 8);

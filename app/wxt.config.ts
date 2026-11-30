@@ -20,7 +20,7 @@ export default defineConfig({
   imports: false,
   outDir: "dist",
   outDirTemplate: "extension{{modeSuffix}}",
-  manifest: ({ browser }) => extensionManifest(baseline, browser),
+  manifest: ({ browser }) => extensionManifest(baseline, browser, { googleClientId: (process.env.COVELET_GOOGLE_CLIENT_ID || '').trim() }),
   hooks: {
     'config:resolved'(wxt) {
       const directory = extensionOutputDirectory(wxt.config.browser, wxt.config.mode);
@@ -34,6 +34,10 @@ export default defineConfig({
   // No runner dependency is installed; opening browsers is an explicit action.
   webExt: { enabled: false },
   vite: () => ({
+    define: { __COVELET_CLOUD_CLIENT_IDS__: JSON.stringify({
+      onedrive: (process.env.COVELET_ONEDRIVE_CLIENT_ID || '').trim(),
+      dropbox: (process.env.COVELET_DROPBOX_APP_KEY || '').trim(),
+    }) },
     plugins: [react(), dependencyReload(), {
       name: "covelet:preserve-module-resource-urls",
       configResolved(config) {

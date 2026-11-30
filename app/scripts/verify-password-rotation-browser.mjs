@@ -103,15 +103,15 @@ async function loadBridge() {
 }
 async function configure(config, password) {
   await openSettings();
-  await click("Array.from(document.querySelectorAll('.cloud-channel-option')).find(e=>e.textContent.includes('Cloudflare R2'))");
-  await button('下一步');
+  assert.equal(await browser.evaluate("(() => { const select=document.querySelector('select.cloud-provider-select'); if(!select || select.disabled) throw Error('Storage selector unavailable'); select.value='r2'; select.dispatchEvent(new Event('change',{bubbles:true})); return select.options.length; })()"), 9);
+  await delay(100);
   for (const [label, value] of [['账户 API 地址', config.endpoint], ['Bucket 名称', config.bucket], ['保存目录', config.prefix], ['Access Key ID', config.accessKeyId], ['Secret Access Key', config.secretAccessKey]]) await fill(label, value);
   if (config.sessionToken) { await button('临时安全令牌'); await fill('临时安全令牌', config.sessionToken); }
   await button('测试连接'); await wait("document.querySelector('.cloud-action-feedback')?.textContent.includes('连接通过')", 'R2 connection');
-  await button('下一步'); await fill('同步密码', password);
+  await fill('同步密码', password);
   if (await browser.evaluate("document.querySelector('.cloud-sync-form [role=switch]')?.getAttribute('aria-checked')==='true'")) await click("document.querySelector('.cloud-sync-form [role=switch]')");
   await button('保存并同步');
-  await wait(`!document.querySelector('.cloud-setup-steps') && Boolean((${buttonExpression('立即同步')}) && !(${buttonExpression('立即同步')}).disabled)`, 'Initial R2 sync');
+  await wait(`!document.querySelector('.cloud-provider-select') && Boolean((${buttonExpression('立即同步')}) && !(${buttonExpression('立即同步')}).disabled)`, 'Initial R2 sync');
   if (await browser.evaluate("document.querySelector('.cloud-action-feedback')?.dataset.tone==='error'")) fail();
 }
 try {

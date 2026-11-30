@@ -17,8 +17,8 @@ test('Firefox MV3 target only removes unavailable Chrome capabilities and substi
   assert.equal(result.manifest_version, 3); assert.equal(result.version, baseline.version);
   assert.equal(result.minimum_chrome_version, undefined);
   assert.deepEqual(result.background, { scripts: ['background.js'], type: 'module' });
-  assert.deepEqual(result.permissions, ['storage', 'search', 'activeTab', 'scripting', 'alarms']);
-  assert(result.permissions.every(permission => baseline.permissions.includes(permission)));
+  assert.deepEqual(result.permissions, ['storage', 'search', 'activeTab', 'scripting', 'alarms', 'identity']);
+  assert(result.permissions.every(permission => baseline.permissions.includes(permission) || permission === 'identity'));
   assert.deepEqual(result.host_permissions, ['https://www.bing.com/*']);
   assert.deepEqual(result.optional_host_permissions, baseline.optional_host_permissions);
   assert.deepEqual(result.content_security_policy, baseline.content_security_policy);
@@ -34,15 +34,24 @@ test('browser selection is explicit and refuses conflicting or unsupported targe
   assert.throws(() => extensionManifest({ manifest_version: 2 }, 'firefox'));
 });
 
-test('browser-entry privileges stay optional on both targets without new required or host privileges', () => {
-  assert.deepEqual(baseline.optional_permissions, ['tabs', 'history', 'bookmarks']);
+test('browser-entry privileges stay optional and OAuth identity follows each browser manifest support', () => {
+  assert.deepEqual(baseline.optional_permissions, ['tabs', 'history', 'bookmarks', 'identity']);
   for (const browser of ['chrome', 'firefox']) {
     const manifest = extensionManifest(baseline, browser);
-    assert.deepEqual(manifest.optional_permissions, ['tabs', 'history', 'bookmarks']);
+    assert.deepEqual(manifest.optional_permissions, browser === 'chrome' ? ['tabs', 'history', 'bookmarks', 'identity'] : ['tabs', 'history', 'bookmarks']);
+    assert.equal(manifest.permissions.includes('identity'), browser === 'firefox');
     assert(manifest.permissions.every(permission => !['tabs', 'history', 'bookmarks', 'sessions', 'tabCapture', 'tabGroups'].includes(permission)));
     assert.deepEqual(manifest.host_permissions, ['https://www.bing.com/*']);
     assert.deepEqual(manifest.optional_host_permissions, ['http://*/*', 'https://*/*']);
   }
+});
+
+test('Google OAuth client configuration is public, Chrome-only and limited to app data', () => {
+  const configured = extensionManifest(baseline, 'chrome', { googleClientId: '123-covelet.apps.googleusercontent.com' });
+  assert.deepEqual(configured.oauth2, { client_id: '123-covelet.apps.googleusercontent.com', scopes: ['https://www.googleapis.com/auth/drive.appdata'] });
+  assert.equal(extensionManifest(baseline, 'firefox', { googleClientId: '123-covelet.apps.googleusercontent.com' }).oauth2, undefined);
+  assert.equal(extensionManifest(baseline, 'chrome').oauth2, undefined);
+  for (const googleClientId of ['https://foreign.example/client', 'secret\nkey', 42]) assert.throws(() => extensionManifest(baseline, 'chrome', { googleClientId }));
 });
 
 test('custom WXT modes cannot escape or overwrite the other browser output directory', () => {

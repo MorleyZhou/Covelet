@@ -14,7 +14,7 @@ test('privacy snapshot distinguishes actual grants from optional declaration ran
   };
   const result = await readPrivacyPermissions(browser);
   assert.equal(result.grantsKnown, true);
-  assert.deepEqual(result.optionalPermissions, ['bookmarks', 'history', 'tabs']);
+  assert.deepEqual(result.optionalPermissions, ['bookmarks', 'history', 'identity', 'tabs']);
   for (const permission of result.optionalPermissions) assert.equal(result.grantedPermissions.includes(permission), false, 'declaring optional access does not grant it');
   assert.ok(result.grantedPermissions.includes('notifications'));
   assert.ok(result.grantedOrigins.includes('https://dav.example.test/*'));

@@ -310,7 +310,7 @@ test('legacy backup validates wallpaper before migration but does not store or r
   assert.equal(plan.state.groups.length, 2, 'validate the original archive before applying migrations');
   const restored = await subject.store.restoreBackup(plan, 0);
   assert.deepEqual(restored.settings.background, { kind: 'bing', value: 'daily' });
-  assert.equal(restored.settings.columns, 8, 'older backups acquire the new column preference');
+  assert.equal(restored.settings.columns, 12, 'older backups acquire the new column preference');
   assert.equal(restored.settings.visualEnhancement, true, 'missing legacy choices acquire the current unified default');
   assert.equal(Object.hasOwn(restored.settings, 'adaptiveWallpaper'), false);
   assert.equal(Object.hasOwn(restored.settings, 'adaptIcons'), false);

@@ -151,7 +151,7 @@ export default async ({ evaluate, send, delay, on, writeFile, extId, output }) =
   assert.equal(await evaluate('document.querySelector(".folder-content a").closest("[data-entry-id]").dataset.entryId'), localId, 'existing local ID retained');
   assert.equal(await evaluate('document.querySelector(".folder-content a").textContent.includes("Example & 本地")'), true);
   await evaluate('document.querySelector("[role=dialog] button[aria-label=关闭]").click()');
-  for (const name of ['Bookmarks Toolbar / 研究 & 资料', 'Favorites bar / 工作 / 文档']) assert.ok(await evaluate(`[...document.querySelectorAll('.site-name')].some(el => el.textContent === ${JSON.stringify(name)})`));
+  for (const name of ['研究 & 资料', '文档']) assert.ok(await evaluate(`[...document.querySelectorAll('.site-name')].some(el => el.textContent === ${JSON.stringify(name)})`));
   await delay(500);
   assert.ok(requests.slice(beforeReload).every(({ url }) => new URL(url).hostname === 'www.bing.com'), 'reload never requests imported sites or their images');
   const reloadRequests = requests.slice(beforeReload);

@@ -1,5 +1,6 @@
 import { tr } from '../i18n/index.js';
 import { isWebdavError } from './cloud-webdav.js';
+import { isCloudOAuthError } from './cloud-oauth.js';
 import { localData, createEncryptedStore } from './local-data.js';
 import { encryptCloudPayload, decryptCloudPayload, validateCloudPassword, CLOUD_OBJECT_LIMIT } from './cloud-crypto.js';
 import { parseCloudSnapshotName, isCloudProviderError } from './cloud-providers.js';
@@ -102,7 +103,7 @@ const messages = {
   get REVISION_CONFLICT() { return tr('数据已在其他页面更新，本次未覆盖，请重新同步。'); },
 };
 function safeError(reason) {
-  if (isWebdavError(reason) || isCloudProviderError(reason)) return reason;
+  if (isWebdavError(reason) || isCloudProviderError(reason) || isCloudOAuthError(reason)) return reason;
   const code = own(messages, reason?.code) ? reason.code : ['CLOUD_CAPACITY', 'CLOUD_LIMIT'].includes(reason?.code) ? 'DATA_SYNC_CAPACITY'
     : reason?.code === 'LOCAL_DATA_INVALID' ? 'DATA_SYNC_INVALID'
     : ['LOCAL_DATA_CONFLICT', 'LOCAL_DATA_REVISION', 'DATA_SYNC_STALE'].includes(reason?.code) ? 'REVISION_CONFLICT' : 'DATA_SYNC_REQUEST';
@@ -882,7 +883,7 @@ export function createFullDataSync({ access, currentTarget, snapshotStore, store
   function transfer(work, { taskId, expectedTarget } = {}, choice) {
     if (flight) return flight;
     let afterSync;
-    report({ phase: 'syncing', code: null, message: tr('正在同步…'), cleanup: null });
+    report({ phase: 'syncing', code: null, message: tr('正在同步…'), cleanup: null, downloadOrigin: null });
     flight = exclusive(async () => {
       const id = typeof taskId === 'string' ? taskId.replaceAll('-', '') : '';
       const run = { id: actorValid(id) ? id : crypto.randomUUID().replaceAll('-', ''), startedAt: now(), before: new Set(), after: null };
@@ -942,7 +943,8 @@ export function createFullDataSync({ access, currentTarget, snapshotStore, store
       return result;
     }).catch(async (reason) => {
       const safe = safeError(reason); try { await inspect(); } catch {}
-      return report({ phase: ['CLOUD_LOCKED', 'CLOUD_PASSWORD_CHANGED', 'CLOUD_ROTATION_PENDING'].includes(safe.code) ? 'locked' : 'error', code: safe.code, message: safe.message });
+      return report({ phase: ['CLOUD_LOCKED', 'CLOUD_PASSWORD_CHANGED', 'CLOUD_ROTATION_PENDING'].includes(safe.code) ? 'locked' : 'error', code: safe.code, message: safe.message,
+        downloadOrigin: safe.code === 'CLOUD_DOWNLOAD_PERMISSION' ? safe.downloadOrigin : null });
     }).finally(() => { flight = undefined; });
     return flight;
   }

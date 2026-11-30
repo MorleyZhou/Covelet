@@ -18,8 +18,13 @@ const engineSource = `
   const subscribers = new Set();
   export const engine = {
     runs: [], choices: [], gate: null, status: null, syncs: 0, previews: 0, recovery: false, undo: 0,
-    reset(legacy) {
-      this.runs = legacy ? [] : [conflictRun];
+    reset(legacy, fresh) {
+      this.runs = legacy || fresh ? [] : [conflictRun];
+      this.profile = fresh ? null : { ...profile }; this.autoSync = false;
+      this.tests = []; this.saves = []; this.permissions = [];
+      this.testError = null;
+      this.oauthCalls = []; this.oauthGate = null; this.oauthError = null;
+      this.oauthConfigured = true; this.oauthSupported = true;
       this.choices = []; this.gate = null; this.previewGate = null; this.syncs = 0; this.previews = 0; this.recovery = false; this.undo = 0; this.recoveryError = false;
       this.passwordChanges = []; this.passwordChangeError = null; this.unlockAttempts = []; this.unlockError = null;
       this.rows = [
@@ -27,7 +32,9 @@ const engineSource = `
         { id: 'note-2', label: 'Local note', status: 'one', local: { body: 'unique' }, remote: undefined, merged: { body: 'unique' }, choice: 'merged', conflict: false },
         { id: 'note-3', label: 'Deleted note', status: 'deleted', local: undefined, remote: { body: 'modified' }, merged: { body: 'modified' }, choice: 'remote', conflict: true },
       ];
-      this.status = { phase: 'conflict', unlocked: true, pending: 0, conflicts: 2, lastSync: 0, message: '有冲突待处理' };
+      this.status = fresh
+        ? { phase: 'idle', unlocked: false, pending: 0, conflicts: 0, lastSync: 0, message: '' }
+        : { phase: 'conflict', unlocked: true, pending: 0, conflicts: 2, lastSync: 0, message: '有冲突待处理' };
     },
     update(change) {
       this.status = { ...this.status, ...change };
@@ -42,7 +49,27 @@ const engineSource = `
   };
   export const subscribeBackgroundCloudSyncStatus = subscribeCloudSyncStatus;
   export const getBackgroundCloudSyncStatus = getCloudSyncStatus;
-  export const loadCloudSyncSettings = async () => ({ profile: { ...profile }, autoSync: false, credentialsStored: true, unlocked: engine.status.unlocked });
+  export const loadCloudSyncSettings = async () => ({ profile: engine.profile && { ...engine.profile }, autoSync: engine.autoSync, credentialsStored: Boolean(engine.profile), unlocked: engine.status.unlocked });
+  export async function requestSiteAccess(origin) { engine.permissions.push(...(Array.isArray(origin) ? origin : [origin])); return true; }
+  export const cloudOAuthInfo = () => ({ supported: engine.oauthSupported, configured: engine.oauthConfigured, redirectUri: 'https://synthetic.chromiumapp.org/covelet-cloud' });
+  export async function authorizeCloudDrive(profile, options = {}) {
+    engine.oauthCalls.push({ profile: { ...profile }, signal: options.signal });
+    await engine.oauthGate;
+    if (options.signal?.aborted) throw Object.assign(Error('已取消存储授权。'), { code: 'CLOUD_OAUTH_CANCELLED' });
+    if (engine.oauthError) throw engine.oauthError;
+    return { token: 'SYNTHETIC-OAUTH-ACCESS', refreshToken: 'SYNTHETIC-OAUTH-REFRESH', expiresAt: '9999999999999', authMode: 'pkce' };
+  }
+  export async function testCloudConnection(profile, secrets) {
+    engine.tests.push({ profile, secrets });
+    if (engine.testError) throw engine.testError;
+    return { testedAt: 1234, scope: 'directory-read' };
+  }
+  export async function saveCloudSyncSettings(profile, secrets, password, options) {
+    engine.saves.push({ profile, secrets, password, options });
+    engine.profile = { ...profile }; engine.autoSync = options.autoSync;
+    engine.update({ phase: 'idle', unlocked: true, conflicts: 0 });
+    return loadCloudSyncSettings();
+  }
   export const getCloudSyncRuns = async () => engine.runs.slice();
   export const getCloudSyncConflicts = async () => engine.status.conflicts ? [
     { id: 'notes', namespace: 'preferences', key: 'covelet.tools.v1' },
@@ -78,11 +105,10 @@ const engineSource = `
     return engine.status;
   }
   const unexpected = () => { throw Error('Unexpected sync I/O in conflict UI test'); };
-  export const testCloudConnection = unexpected, saveCloudSyncSettings = unexpected,
-    lockCloudSync = unexpected, useLocalOnlyCloudSync = unexpected, syncCloudNow = unexpected;
+  export const lockCloudSync = unexpected, useLocalOnlyCloudSync = unexpected, syncCloudNow = unexpected;
 `;
 
-test('sync settings preview record choices and apply them together', async (t) => {
+test('sync settings configure connections and preview record choices', async (t) => {
   const temporary = await mkdtemp(join(appRoot, 'node_modules', '.covelet-conflict-ui-'));
   const output = join(temporary, 'settings.mjs');
   const dom = new JSDOM('<!doctype html><html><body></body></html>', { url: 'https://covelet.test/', pretendToBeVisual: true });
@@ -91,7 +117,9 @@ test('sync settings preview record choices and apply them together', async (t) =
     globals.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
     Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
   };
-  for (const key of ['window', 'document', 'Node', 'NodeFilter', 'Element', 'HTMLElement', 'HTMLInputElement', 'DocumentFragment', 'MutationObserver', 'CustomEvent']) expose(key, key === 'window' ? dom.window : dom.window[key]);
+  for (const key of ['window', 'document', 'Node', 'NodeFilter', 'Element', 'HTMLElement', 'HTMLInputElement', 'HTMLFormElement', 'DocumentFragment', 'MutationObserver', 'CustomEvent', 'Event']) expose(key, key === 'window' ? dom.window : dom.window[key]);
+  // JSDOM has no layout observer; these tests inspect switch state, not size.
+  expose('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   expose('getComputedStyle', dom.window.getComputedStyle.bind(dom.window));
   expose('requestAnimationFrame', dom.window.requestAnimationFrame.bind(dom.window));
   expose('cancelAnimationFrame', dom.window.cancelAnimationFrame.bind(dom.window));
@@ -112,7 +140,7 @@ test('sync settings preview record choices and apply them together', async (t) =
     plugins: [{
       name: 'conflict-engine-fixture',
       setup(builder) {
-        builder.onResolve({ filter: /(?:cloud-sync(?:-background)?\.js|^fixture:cloud-sync)$/ }, () => ({ path: 'engine', namespace: 'conflict-fixture' }));
+        builder.onResolve({ filter: /(?:cloud-sync(?:-background)?\.js|cloud-oauth\.js|site-info\.js|^fixture:cloud-sync)$/ }, () => ({ path: 'engine', namespace: 'conflict-fixture' }));
         builder.onResolve({ filter: /CloudHistory\.jsx$/ }, () => ({ path: 'history', namespace: 'conflict-fixture' }));
         builder.onLoad({ filter: /.*/, namespace: 'conflict-fixture' }, ({ path }) => ({ contents: path === 'engine' ? engineSource : 'export default function CloudHistory() { return null; }', loader: 'js' }));
         // These must be the same React contexts/catalog used by the test host.
@@ -123,8 +151,8 @@ test('sync settings preview record choices and apply them together', async (t) =
   });
   const { CloudSyncSettings, engine } = await import(pathToFileURL(output).href);
   const { createRoot } = await import('react-dom/client');
-  async function fixture(active, { legacy = false } = {}) {
-    engine.reset(legacy);
+  async function fixture(active, { legacy = false, fresh = false } = {}) {
+    engine.reset(legacy, fresh);
     document.body.innerHTML = '<div class="owntab"><div id="settings-root"></div></div>';
     const root = createRoot(document.querySelector('#settings-root'));
     const busy = [];
@@ -153,6 +181,282 @@ test('sync settings preview record choices and apply them together', async (t) =
       field.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
     });
   }
+
+  const field = (label) => [...document.querySelectorAll('label')].find(element => element.textContent.trim() === label)?.querySelector('input');
+  const setupButton = name => button(name, document);
+  async function chooseStorage(label) {
+    const select = document.querySelector('.cloud-provider-select');
+    assert.ok(select, 'expected the storage provider dropdown');
+    assert.equal(select.disabled, false, 'storage selection must be enabled');
+    const option = [...select.options].find(option => option.textContent.trim() === label);
+    assert.ok(option, 'expected provider option: ' + label);
+    await act(async () => { select.value = option.value; select.dispatchEvent(new dom.window.Event('change', { bubbles: true })); });
+  }
+  async function connectionDraft() {
+    await fill('服务器地址', 'https://dav.example.test/dav/');
+    await fill('用户名', 'synthetic-user');
+    await fill('应用密码', 'synthetic-access-password');
+  }
+
+  await t.test('new connections show the selected provider form and all save controls immediately', async () => {
+    const ui = await fixture(false, { fresh: true });
+    try {
+      assert.equal(document.querySelectorAll('.cloud-provider-select option').length, 9);
+      assert.equal(document.querySelector('.cloud-provider-select').selectedOptions[0].textContent, 'WebDAV');
+      for (const label of ['服务器地址', '保存目录', '用户名', '应用密码', '同步密码']) assert.ok(field(label), label);
+      assert.equal(field('同步密码').autocomplete, 'new-password');
+      assert.equal(field('保存目录').value, 'covelet');
+      for (const label of ['测试连接', '仅保存', '保存并同步']) assert.equal(setupButton(label).disabled, false, label);
+      assert.equal(document.querySelector('.cloud-setup-steps'), null);
+      assert.equal(setupButton('下一步'), undefined);
+      assert.equal(setupButton('上一步'), undefined);
+      assert.doesNotMatch(document.querySelector('.cloud-provider-select').textContent, /推荐|Beta/);
+      assert.deepEqual(engine.permissions, []);
+      assert.deepEqual(engine.tests, []);
+      assert.deepEqual(engine.saves, []);
+    } finally { await ui.close(); }
+  });
+
+  await t.test('each provider selection immediately replaces its fields and clears access and sync passwords', async () => {
+    const ui = await fixture(false, { fresh: true });
+    try {
+      await connectionDraft();
+      await fill('同步密码', 'draft sync password 123');
+      const cases = [
+        ['通用 S3', ['S3 服务地址', 'Bucket 名称', '地域', 'Access Key ID', 'Secret Access Key'], ['服务器地址', '用户名', 'Client ID']],
+        ['Cloudflare R2', ['账户 API 地址', 'Bucket 名称', 'Access Key ID', 'Secret Access Key'], ['服务器地址', '用户名', '地域']],
+        ['阿里云 OSS', ['Bucket 访问域名', 'Bucket 名称', '地域', 'Access Key ID', 'Secret Access Key'], ['账户 API 地址', '用户名']],
+        ['GitHub', ['仓库所有者', '仓库名称', '分支', 'GitHub 访问令牌'], ['Bucket 名称', '服务器地址', 'Access Key ID']],
+        ['GitLab', ['GitLab 服务地址', '项目 ID 或完整路径', '分支', 'GitLab 访问令牌'], ['仓库所有者', '仓库名称', 'Bucket 名称']],
+        ['OneDrive', ['Client ID'], ['Bucket 名称', '地域', 'Secret Access Key']],
+        ['Google Drive', [], ['Client ID', 'App Key', 'Bucket 名称', 'Secret Access Key']],
+        ['Dropbox', ['App Key'], ['Client ID', 'Bucket 名称', 'Secret Access Key']],
+        ['WebDAV', ['服务器地址', '用户名', '应用密码'], ['分支', 'GitLab 服务地址', 'Bucket 名称']],
+      ];
+      for (const [provider, present, absent] of cases) {
+        await chooseStorage(provider);
+        assert.equal(document.querySelector('.cloud-provider-select').selectedOptions[0].textContent, provider);
+        for (const label of [...present, '保存目录', '同步密码']) assert.ok(field(label), provider + ': ' + label);
+        for (const label of absent) assert.equal(field(label), undefined, provider + ': ' + label);
+        assert.equal(field('同步密码').value, '');
+        if (['OneDrive', 'Google Drive', 'Dropbox'].includes(provider)) {
+          assert.ok(setupButton('授权 ' + provider));
+          if (!field('访问令牌')) await click(setupButton('手动填写访问令牌'));
+        }
+        const credential = ['Secret Access Key', 'GitHub 访问令牌', 'GitLab 访问令牌', '应用密码', '访问令牌'].find(label => field(label));
+        assert.equal(field(credential).value, '');
+        await fill(credential, 'provider-specific-synthetic-secret');
+        await fill('同步密码', 'draft sync password 123');
+      }
+      assert.equal(engine.permissions.length, 0, 'selection does not request access');
+      assert.equal(engine.tests.length, 0, 'selection does not connect');
+      assert.equal(engine.saves.length, 0, 'selection does not save');
+    } finally { await ui.close(); }
+  });
+
+  await t.test('S3 virtual addressing tests the selected bucket origin and region', async () => {
+    const ui = await fixture(false, { fresh: true });
+    try {
+      await chooseStorage('通用 S3');
+      await fill('S3 服务地址', 'https://s3.eu-central-1.amazonaws.com'); await fill('Bucket 名称', 'private-sync');
+      await fill('地域', 'eu-central-1'); await fill('Access Key ID', 'SYNTHETIC-ACCESS'); await fill('Secret Access Key', 'SYNTHETIC-SECRET');
+      const style = document.querySelector('select.cloud-address-style');
+      assert.equal(style.value, 'path');
+      await act(async () => { style.value = 'virtual'; style.dispatchEvent(new dom.window.Event('change', { bubbles: true })); });
+      await click(setupButton('测试连接'));
+      assert.equal(engine.tests[0].profile.addressStyle, 'virtual');
+      assert.equal(engine.tests[0].profile.region, 'eu-central-1');
+      assert.deepEqual(engine.permissions, ['https://private-sync.s3.eu-central-1.amazonaws.com']);
+    } finally { await ui.close(); }
+  });
+
+  for (const [provider, idField] of [['OneDrive', 'Client ID'], ['Google Drive', null], ['Dropbox', 'App Key']]) await t.test(provider + ' authorization remains unsaved, and manual tokens discard renewable credentials', async () => {
+    const ui = await fixture(false, { fresh: true });
+    try {
+      await chooseStorage(provider);
+      if (idField) await fill(idField, 'synthetic-public-client');
+      await click(setupButton('授权 ' + provider));
+      assert.equal(engine.oauthCalls.length, 1);
+      assert.match(document.body.textContent, /已填写访问凭据/);
+      assert.deepEqual(engine.saves, []); assert.deepEqual(engine.tests, []);
+      assert.doesNotMatch(document.body.textContent, /SYNTHETIC-OAUTH/);
+      await click(setupButton('测试连接'));
+      assert.equal(engine.tests.at(-1).secrets.refreshToken, 'SYNTHETIC-OAUTH-REFRESH');
+      assert.equal(engine.tests.at(-1).secrets.authMode, 'pkce');
+      await click(setupButton('手动填写访问令牌'));
+      assert.equal(field('访问令牌').value, 'SYNTHETIC-OAUTH-ACCESS');
+      await fill('访问令牌', 'SYNTHETIC-MANUAL-TOKEN'); await click(setupButton('测试连接'));
+      assert.equal(engine.tests.at(-1).secrets.token, 'SYNTHETIC-MANUAL-TOKEN');
+      assert.equal(engine.tests.at(-1).secrets.refreshToken, '');
+      assert.equal(engine.tests.at(-1).secrets.authMode, 'manual');
+      if (idField) {
+        await fill(idField, 'different-public-client');
+        assert.equal(field('访问令牌').value, '', 'changing the authorization application clears access');
+      }
+      await chooseStorage('WebDAV'); await chooseStorage(provider);
+      if (idField) assert.equal(field(idField).value, '');
+      if (!field('访问令牌')) await click(setupButton('手动填写访问令牌'));
+      assert.equal(field('访问令牌').value, '', 'provider changes clear every credential');
+    } finally { await ui.close(); }
+  });
+
+  for (const outcome of ['CLOUD_OAUTH_CANCELLED', 'CLOUD_AUTH']) await t.test('authorization ' + outcome + ' preserves the draft without connection writes', async () => {
+    const ui = await fixture(false, { fresh: true });
+    try {
+      await chooseStorage('OneDrive'); await fill('Client ID', 'synthetic-public-client');
+      await fill('同步密码', 'retain draft synchronization password');
+      engine.oauthError = Object.assign(Error('SYNTHETIC-PRIVATE-PROVIDER-ERROR'), { code: outcome });
+      await click(setupButton('授权 OneDrive'));
+      assert.equal(document.querySelector('.cloud-action-feedback').dataset.tone, outcome === 'CLOUD_OAUTH_CANCELLED' ? undefined : 'error');
+      assert.doesNotMatch(document.body.textContent, /SYNTHETIC-PRIVATE-PROVIDER-ERROR/);
+      assert.equal(field('同步密码').value, 'retain draft synchronization password');
+      assert.equal(setupButton('授权 OneDrive').disabled, false);
+      assert.deepEqual(engine.saves, []); assert.deepEqual(engine.tests, []);
+      assert.doesNotMatch(document.body.textContent, /已填写访问凭据/);
+    } finally { await ui.close(); }
+  });
+
+  for (const action of ['cancel', 'unmount']) await t.test('pending drive authorization is aborted on ' + action + ' and cannot publish late credentials', async () => {
+    const ui = await fixture(false, { fresh: true });
+    let release, closed = false;
+    engine.oauthGate = new Promise(resolve => { release = resolve; });
+    try {
+      await chooseStorage('OneDrive'); await fill('Client ID', 'synthetic-public-client');
+      await click(setupButton('授权 OneDrive'));
+      assert.equal(engine.oauthCalls.length, 1);
+      const signal = engine.oauthCalls[0].signal;
+      assert.ok(signal); assert.equal(signal.aborted, false);
+      assert.equal(document.querySelector('.cloud-provider-select').disabled, true, 'provider changes cannot race an authorization');
+      if (action === 'cancel') await click(setupButton('取消授权'));
+      else { await ui.close(); closed = true; }
+      assert.equal(signal.aborted, true);
+      await act(async () => release());
+      assert.deepEqual(engine.saves, []); assert.deepEqual(engine.tests, []);
+      if (!closed) {
+        assert.doesNotMatch(document.body.textContent, /已填写访问凭据/);
+        assert.equal(setupButton('授权 OneDrive').disabled, false);
+      }
+    } finally { release(); if (!closed) await ui.close(); }
+  });
+
+  await t.test('an unconfigured Google identity client keeps manual token entry available', async () => {
+    const ui = await fixture(false, { fresh: true });
+    try {
+      engine.oauthConfigured = false;
+      await chooseStorage('Google Drive');
+      assert.equal(setupButton('授权 Google Drive').disabled, true);
+      assert.match(document.body.textContent, /Google Client ID/);
+      await click(setupButton('手动填写访问令牌')); await fill('访问令牌', 'SYNTHETIC-MANUAL-TOKEN');
+      await click(setupButton('测试连接'));
+      assert.equal(engine.tests[0].secrets.token, 'SYNTHETIC-MANUAL-TOKEN');
+      assert.equal(engine.oauthCalls.length, 0);
+    } finally { await ui.close(); }
+  });
+
+  for (const [provider, origin, allowed] of [
+    ['OneDrive', 'https://tenant.sharepoint.com', true],
+    ['OneDrive', 'https://public.files.1drv.com', true],
+    ['OneDrive', 'https://untrusted.example.test', false],
+    ['OneDrive', 'https://tenant.sharepoint.com.attacker.test', false],
+    ['Dropbox', 'https://tenant.sharepoint.com', false],
+  ]) await t.test(provider + ' download access remains limited to a recognized exact origin: ' + origin, async () => {
+    const ui = await fixture(false, { fresh: true });
+    try {
+      await chooseStorage(provider);
+      await fill(provider === 'OneDrive' ? 'Client ID' : 'App Key', 'synthetic-public-client');
+      await click(setupButton('手动填写访问令牌')); await fill('访问令牌', 'SYNTHETIC-MANUAL-TOKEN');
+      engine.testError = Object.assign(Error('请授权此存储服务的下载域名后重试。'), { code: 'CLOUD_PERMISSION', downloadOrigin: origin });
+      await click(setupButton('测试连接'));
+      engine.permissions = [];
+      const grant = setupButton('授权下载域名');
+      if (allowed) {
+        assert.ok(grant); assert.equal(grant.title, origin);
+        await click(grant);
+        assert.deepEqual(engine.permissions, [origin]);
+        assert.match(document.body.textContent, /下载域名已授权，请重试同步/);
+      } else {
+        assert.equal(grant, undefined);
+        assert.deepEqual(engine.permissions, []);
+      }
+      assert.deepEqual(engine.saves, []); assert.equal(engine.tests.length, 1, 'granting download access does not retry automatically');
+    } finally { await ui.close(); }
+  });
+
+  await t.test('connection tests need no sync password and edits invalidate displayed proof', async () => {
+    const ui = await fixture(false, { fresh: true });
+    const passed = () => /连接通过，可读取目录/.test(document.querySelector('.cloud-action-feedback').textContent);
+    try {
+      await connectionDraft();
+      await click(setupButton('测试连接'));
+      assert.equal(passed(), true);
+      assert.equal(field('同步密码').value, '');
+      assert.equal(engine.tests.length, 1);
+      assert.equal(engine.tests[0].secrets.username, 'synthetic-user');
+      assert.deepEqual(engine.permissions, ['https://dav.example.test']);
+      assert.deepEqual(engine.saves, []);
+      await fill('保存目录', 'changed-directory');
+      assert.equal(passed(), false, 'directory edit clears test result');
+      await click(setupButton('测试连接'));
+      assert.equal(passed(), true);
+      await fill('应用密码', 'changed-synthetic-password');
+      assert.equal(passed(), false, 'credential edit clears test result');
+      await click(setupButton('测试连接'));
+      assert.equal(passed(), true);
+      await chooseStorage('GitHub');
+      assert.equal(passed(), false, 'provider change clears test result');
+      assert.equal(engine.tests.length, 3);
+      assert.equal(engine.tests[2].profile.prefix, 'changed-directory');
+      assert.equal(engine.tests[2].secrets.appPassword, 'changed-synthetic-password');
+    } finally { await ui.close(); }
+  });
+
+  for (const firstSync of [false, true]) await t.test((firstSync ? 'save and sync' : 'save only') + ' accepts a complete form without a prior connection test', async () => {
+    const ui = await fixture(false, { fresh: true });
+    try {
+      await connectionDraft();
+      await fill('同步密码', 'short');
+      await click(setupButton(firstSync ? '保存并同步' : '仅保存'));
+      assert.match(document.body.textContent, /至少需要 12 个字符/);
+      assert.deepEqual(engine.permissions, []);
+      assert.deepEqual(engine.saves, []);
+      await fill('同步密码', 'synthetic sync password 123');
+      await click(setupButton(firstSync ? '保存并同步' : '仅保存'));
+      assert.equal(document.querySelector('.cloud-provider-select'), null, 'saving returns to connection management');
+      assert.equal(engine.tests.length, 0);
+      assert.equal(engine.saves.length, 1);
+      assert.equal(engine.saves[0].profile.endpoint, 'https://dav.example.test/dav/');
+      assert.equal(engine.saves[0].secrets.appPassword, 'synthetic-access-password');
+      assert.equal(engine.saves[0].password, 'synthetic sync password 123');
+      assert.deepEqual(engine.saves[0].options, { autoSync: false });
+      assert.deepEqual(engine.permissions, ['https://dav.example.test']);
+      assert.equal(engine.syncs, firstSync ? 1 : 0);
+      assert.equal(document.querySelectorAll('input[type=password]').length, 0, 'save clears secret fields');
+    } finally { await ui.close(); }
+  });
+
+  await t.test('cancel restores the saved connection and discards edited secrets and password', async () => {
+    const ui = await fixture(false);
+    try {
+      await click(setupButton('修改配置'));
+      await chooseStorage('GitHub');
+      await fill('仓库所有者', 'changed-owner');
+      await fill('GitHub 访问令牌', 'discard-this-token');
+      await fill('同步密码', 'discard sync password 123');
+      await click(setupButton('取消修改'));
+      assert.equal(document.querySelector('.cloud-provider-select'), null);
+      assert.match(document.querySelector('.cloud-sync-target').textContent, /dav\.example\.test\/dav\/qa/);
+      assert.deepEqual(engine.saves, []);
+      await click(setupButton('修改配置'));
+      assert.equal(document.querySelector('.cloud-provider-select').selectedOptions[0].textContent, 'WebDAV');
+      assert.equal(field('服务器地址').value, 'https://dav.example.test/dav/');
+      assert.equal(field('保存目录').value, 'qa');
+      assert.equal(field('用户名').value, '');
+      assert.equal(field('应用密码').value, '');
+      assert.equal(field('同步密码').value, '');
+      await chooseStorage('GitHub');
+      assert.equal(field('GitHub 访问令牌').value, '');
+    } finally { await ui.close(); }
+  });
 
   for (const side of ['local', 'remote', 'merged']) {
     await t.test('choosing ' + side + ' applies one record plan and publishes with normal sync', async () => {

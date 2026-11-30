@@ -488,7 +488,7 @@ export function App() {
   const preferenceState = useRef(state);
   preferenceState.current = state;
   const [activeScreen, setActiveScreen] = useState('0:0'), [draftPage, setDraftPage] = useState(null);
-  const desktopScreen = useRef({ key: '0:0', page: 0, columns: 8, items: [] });
+  const desktopScreen = useRef({ key: '0:0', page: 0, columns: 12, items: [] });
   const [screenManager, setScreenManager] = useState(false);
   const transferCopies = useRef(new Map());
   const layoutPress = useRef(null), layoutLongClick = useRef(false);

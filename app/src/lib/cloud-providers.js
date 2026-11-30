@@ -3,6 +3,7 @@ import { fetchWithFirefoxDataConsent } from './firefox-data-consent.js';
 // All executable code is bundled. These adapters transfer bounded, encrypted
 // snapshot data directly to the single origin explicitly chosen by the user.
 import { validateWebdavConfig, cloudWebdavOrigin, createWebdavProvider } from './cloud-webdav.js';
+import { validateDriveConfig, driveCloudOrigins, createDriveProvider, isDriveProviderError } from './cloud-drive-providers.js';
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder('utf-8', { fatal: true });
@@ -19,7 +20,7 @@ const ownError = (message, code = 'CLOUD_INVALID_CONFIG') => {
   safeErrors.add(error);
   return error;
 };
-export const isCloudProviderError = (error) => safeErrors.has(error);
+export const isCloudProviderError = (error) => safeErrors.has(error) || isDriveProviderError(error);
 const invalid = () => ownError(tr("云存储配置无效，请检查填写内容。"));
 const badResponse = () => ownError(tr("云存储返回的数据格式无效。"), 'CLOUD_INVALID_RESPONSE');
 const foreignDirectory = () => ownError(tr('同步目录包含其他文件，请先将它们移出同步目录后重试。'), 'CLOUD_DIRECTORY_NOT_DEDICATED');
@@ -61,6 +62,7 @@ function branchOf(value = 'main') {
 export function validateCloudConfig(input) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw invalid();
   if (input.provider === 'webdav') return validateWebdavConfig(input);
+  if (['onedrive', 'gdrive', 'dropbox'].includes(input.provider)) return validateDriveConfig(input);
   const prefix = prefixOf(input.prefix);
   if (input.provider === 'gitlab') {
     const project = typeof input.project === 'string' ? input.project.trim() : Number.isSafeInteger(input.project) ? String(input.project) : '';
@@ -76,6 +78,18 @@ export function validateCloudConfig(input) {
     if (!/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/.test(owner) || !/^[A-Za-z0-9._-]{1,100}$/.test(repo) || ['.', '..'].includes(repo)) throw invalid();
     return { provider: 'github', owner, repo, branch: branchOf(input.branch), prefix };
   }
+  if (input.provider === 's3') {
+    const endpoint = endpointOf(input.endpoint);
+    const addressStyle = Object.hasOwn(input, 'addressStyle') ? input.addressStyle : 'path';
+    if (typeof input.bucket !== 'string' || !/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(input.bucket)
+      || /\.\.|\.-|-\./.test(input.bucket) || /^\d+\.\d+\.\d+\.\d+$/.test(input.bucket)
+      || typeof input.region !== 'string' || !/^[a-z0-9][a-z0-9-]{0,62}$/.test(input.region)
+      || !['path', 'virtual'].includes(addressStyle)) throw invalid();
+    const hostname = new URL(endpoint).hostname;
+    if (addressStyle === 'virtual' && (hostname.startsWith('[') || /^\d+\.\d+\.\d+\.\d+$/.test(hostname)
+      || hostname.length + input.bucket.length + 1 > 253)) throw invalid();
+    return { provider: 's3', endpoint, bucket: input.bucket, region: input.region, addressStyle, prefix };
+  }
   if (!['r2', 'oss'].includes(input.provider) || typeof input.bucket !== 'string' || !/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(input.bucket)) throw invalid();
   const endpoint = endpointOf(input.endpoint);
   if (input.provider === 'r2') return { provider: 'r2', endpoint, bucket: input.bucket, prefix };
@@ -86,7 +100,18 @@ export function validateCloudConfig(input) {
 export function cloudOrigin(profile) {
   const checked = validateCloudConfig(profile);
   if (checked.provider === 'webdav') return cloudWebdavOrigin(checked);
+  if (['onedrive', 'gdrive', 'dropbox'].includes(checked.provider)) return driveCloudOrigins(checked)[0];
+  if (checked.provider === 's3' && checked.addressStyle === 'virtual') {
+    const url = new URL(checked.endpoint);
+    url.hostname = `${checked.bucket}.${url.hostname}`;
+    return url.origin;
+  }
   return checked.provider === 'github' ? 'https://api.github.com' : checked.endpoint;
+}
+
+export function cloudOrigins(profile) {
+  const checked = validateCloudConfig(profile);
+  return ['onedrive', 'gdrive', 'dropbox'].includes(checked.provider) ? driveCloudOrigins(checked) : [cloudOrigin(checked)];
 }
 
 function checkedSecret(value, max = 1024) {
@@ -230,12 +255,15 @@ function passwordEpochBytes(input) {
 export function createCloudProvider(input, secrets, options = {}) {
   const profile = validateCloudConfig(input);
   if (profile.provider === 'webdav') return createWebdavProvider(profile, secrets, options);
+  if (['onedrive', 'gdrive', 'dropbox'].includes(profile.provider)) return createDriveProvider(profile, secrets, options);
   const origin = cloudOrigin(profile);
   const fetcher = options.fetcher || ((...args) => fetchWithFirefoxDataConsent('cloud', ...args));
   const signer = options.signer;
   if (typeof fetcher !== 'function' || !signer || typeof signer.sha256 !== 'function' || typeof signer.hmacSha256 !== 'function') throw ownError(tr("本机同步计算模块尚未准备好。"), 'CLOUD_CRYPTO');
   if (options.beforeRequest !== undefined && typeof options.beforeRequest !== 'function') throw invalid();
   const usesToken = ['github', 'gitlab'].includes(profile.provider);
+  const usesS3 = ['r2', 's3'].includes(profile.provider);
+  const bucketInPath = profile.provider === 'r2' || profile.provider === 's3' && profile.addressStyle === 'path';
   const credentials = usesToken ? { token: checkedSecret(secrets?.token) } : {
     accessKeyId: checkedSecret(secrets?.accessKeyId, 256), secretAccessKey: checkedSecret(secrets?.secretAccessKey, 500),
     sessionToken: secrets?.sessionToken ? checkedSecret(secrets.sessionToken, 8192) : '',
@@ -296,7 +324,7 @@ export function createCloudProvider(input, secrets, options = {}) {
     const day = time.slice(0, 8);
     const headers = { ...extras };
     let canonical, scope, algorithm, key;
-    if (profile.provider === 'r2') {
+    if (usesS3) {
       headers['x-amz-date'] = time;
       headers['x-amz-content-sha256'] = await digest(body || new Uint8Array());
       if (credentials.sessionToken) headers['x-amz-security-token'] = credentials.sessionToken;
@@ -304,10 +332,11 @@ export function createCloudProvider(input, secrets, options = {}) {
       const canonicalHeaders = names.map((name) => `${name}:${name === 'host' ? url.host : headers[name].trim().replace(/\s+/g, ' ')}\n`).join('');
       const signed = names.join(';');
       canonical = `${method}\n${url.pathname}\n${url.search.slice(1)}\n${canonicalHeaders}\n${signed}\n${headers['x-amz-content-sha256']}`;
-      scope = `${day}/auto/s3/aws4_request`;
+      const region = profile.provider === 'r2' ? 'auto' : profile.region;
+      scope = `${day}/${region}/s3/aws4_request`;
       algorithm = 'AWS4-HMAC-SHA256';
       key = await hmac(encoder.encode(`AWS4${credentials.secretAccessKey}`), day);
-      key = await hmac(key, 'auto'); key = await hmac(key, 's3'); key = await hmac(key, 'aws4_request');
+      key = await hmac(key, region); key = await hmac(key, 's3'); key = await hmac(key, 'aws4_request');
       const signature = hex(await hmac(key, `${algorithm}\n${time}\n${scope}\n${await digest(encoder.encode(canonical))}`));
       headers.authorization = `${algorithm} Credential=${credentials.accessKeyId}/${scope}, SignedHeaders=${signed}, Signature=${signature}`;
     } else {
@@ -330,7 +359,7 @@ export function createCloudProvider(input, secrets, options = {}) {
 
   function objectUrl(name) {
     const key = name ? `${profile.prefix}/${name}` : '';
-    const path = profile.provider === 'r2' ? `/${encode(profile.bucket)}${key ? `/${encodedPath(key)}` : ''}` : `/${encodedPath(key)}`;
+    const path = bucketInPath ? `/${encode(profile.bucket)}${key ? `/${encodedPath(key)}` : ''}` : `/${encodedPath(key)}`;
     return new URL(`${origin}${path}`);
   }
   const githubBase = profile.provider === 'github' ? `${origin}/repos/${encode(profile.owner)}/${encode(profile.repo)}` : null;
@@ -413,7 +442,7 @@ export function createCloudProvider(input, secrets, options = {}) {
       if (read) url.search = queryOf({ ref: profile.branch });
       return url;
     }
-    return new URL(`${origin}${profile.provider === 'r2' ? `/${encode(profile.bucket)}` : ''}/${encodedPath(controlKey)}`);
+    return new URL(`${origin}${bucketInPath ? `/${encode(profile.bucket)}` : ''}/${encodedPath(controlKey)}`);
   }
   async function readPasswordEpochRaw(request) {
     const extras = profile.provider === 'github' ? { accept: 'application/vnd.github.raw+json' }
@@ -453,7 +482,7 @@ export function createCloudProvider(input, secrets, options = {}) {
           const body = encoder.encode(JSON.stringify({ branch: profile.branch, encoding: 'base64', content: base64(bytes), commit_message: 'Covelet encrypted password epoch' }));
           result = await request('POST', passwordEpochUrl(false), body, { 'content-type': 'application/json' });
         } else {
-          const headers = { 'content-type': 'application/json', ...(profile.provider === 'r2' ? { 'if-none-match': '*' } : { 'x-oss-forbid-overwrite': 'true' }) };
+          const headers = { 'content-type': 'application/json', ...(usesS3 ? { 'if-none-match': '*' } : { 'x-oss-forbid-overwrite': 'true' }) };
           result = await request('PUT', passwordEpochUrl(false), bytes, headers);
         }
         const status = result.response.status;
@@ -862,7 +891,7 @@ export function createCloudProvider(input, secrets, options = {}) {
           result = await request('POST', gitlabUrl('file', name), body, { 'content-type': 'application/json' });
           if (result.response.status === 201) return;
         } else {
-          const headers = { 'content-type': 'application/json', ...(profile.provider === 'r2' ? { 'if-none-match': '*' } : { 'x-oss-forbid-overwrite': 'true' }) };
+          const headers = { 'content-type': 'application/json', ...(usesS3 ? { 'if-none-match': '*' } : { 'x-oss-forbid-overwrite': 'true' }) };
           result = await request('PUT', objectUrl(name), bytes, headers);
           if (result.response.status === 200) return;
         }

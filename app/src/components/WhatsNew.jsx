@@ -3,6 +3,16 @@ import { Disclosure } from './ui/disclosure.jsx';
 
 export default function WhatsNew() {
   return <>
+    <Disclosure title={tr('{0} 更新内容', ['0.7.1'])}>
+      <ul>
+        <li>{tr('导入文件夹保留原始名称，不再自动添加上级目录前缀。')}</li>
+        <li>{tr('默认布局为每行 12 个图标、最大宽度 1600px、图标 64px、间距 24px，保留已有设置。')}</li>
+        <li>{tr('同步设置改为下拉选择存储，直接填写表单，可单独测试连接或仅保存。')}</li>
+        <li>{tr('新增通用 S3 同步，支持按配置连接 AWS S3、MinIO 等兼容服务。')}</li>
+        <li>{tr('新增 OneDrive、Google Drive 和 Dropbox 同步，需配置授权应用或访问令牌。')}</li>
+        <li>{tr('Google Drive 浏览器授权需预先配置 Chrome 客户端 ID，其他浏览器可手动填写访问令牌。')}</li>
+      </ul>
+    </Disclosure>
     <Disclosure title={tr('{0} 更新内容', ['0.7.0'])}>
       <ul>
         <li>{tr('同步冲突可按记录预览、选择和合并，并撤销上次合并。')}</li>

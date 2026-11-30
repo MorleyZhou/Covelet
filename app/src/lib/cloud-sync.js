@@ -13,6 +13,7 @@ import { probeCloudConnection } from './cloud-connection.js';
 import { createFullDataSync } from './full-data-sync.js';
 import { sameJson } from './json-equal.js';
 import { resolvePasswordEpoch, createPasswordEpoch, epochPrefix } from './cloud-password-epoch.js';
+import { isOAuthCloudProvider, isCloudOAuthError, refreshCloudDriveToken } from './cloud-oauth.js';
 
 const LOCAL_KEY = 'covelet.cloud.local.v1';
 const SESSION_KEY = 'covelet.cloud.session.v1';
@@ -69,12 +70,13 @@ const messages = {
 
 function providerSecrets(profile, input) {
   const keys = profile.provider === 'webdav' ? ['username', 'appPassword']
-    : ['github', 'gitlab'].includes(profile.provider) ? ['token'] : ['accessKeyId', 'secretAccessKey', 'sessionToken'];
+    : isOAuthCloudProvider(profile.provider) ? ['token', 'refreshToken', 'expiresAt', 'authMode']
+      : ['github', 'gitlab'].includes(profile.provider) ? ['token'] : ['accessKeyId', 'secretAccessKey', 'sessionToken'];
   return Object.fromEntries(keys.filter(key => typeof input?.[key] === 'string').map(key => [key, input[key]]));
 }
 
 function publicError(cause) {
-  if (isWebdavError(cause) || isCloudProviderError(cause)) return cause;
+  if (isWebdavError(cause) || isCloudProviderError(cause) || isCloudOAuthError(cause)) return cause;
   const mapped = { DATA_SYNC_INVALID: 'CLOUD_INTEGRITY', DATA_SYNC_CAPACITY: 'CLOUD_CAPACITY', DATA_SYNC_TARGET: 'CLOUD_ROTATION_REQUIRED',
     DATA_SYNC_LOCAL: 'CLOUD_LOCAL', DATA_SYNC_CONFLICT_STALE: 'CLOUD_HISTORY_STALE' }[cause?.code];
   const code = Object.hasOwn(messages, cause?.code) ? cause.code : mapped || 'CLOUD_REQUEST';
@@ -145,8 +147,9 @@ function newActor(uuid) {
 }
 
 export function createCloudSync({ stateStore = navigationStorage, configStore = localConfigStore(), sessionStore = sessionCredentialsStore(),
-  providerFactory = createCloudProvider, validateConfig = validateCloudConfig, originOf = cloudOrigin, parseName = parseCloudSnapshotName,
+  providerFactory: rawProviderFactory = createCloudProvider, validateConfig = validateCloudConfig, originOf = cloudOrigin, parseName = parseCloudSnapshotName,
   signer = packagedWasm, hasPermission = defaultPermission, locks = globalThis.navigator?.locks,
+  refreshToken = refreshCloudDriveToken,
   uuid = () => globalThis.crypto.randomUUID(), crypto = globalThis.crypto, now = () => Date.now(),
   autoDelay = 15_000, pullInterval = 60_000, eventWindow = globalThis.window, eventDocument = globalThis.document,
   toolSyncStore, toolsStore, fullData = true, snapshotStore = defaultSnapshotStore, fullSyncStore, fullHistoryStore, fullPendingStore, legacySeed = true } = {}) {
@@ -162,6 +165,7 @@ export function createCloudSync({ stateStore = navigationStorage, configStore = 
   let historyPreview;
   let lastConnectionTest;
   let lockGeneration = 0;
+  let exclusiveActive = 0;
   const listeners = new Set();
   let status = { phase: 'unconfigured', message: tr("尚未配置自定义云同步。"), lastSync: 0, conflicts: 0, autoSync: false, unlocked: false, localChanges: false };
   const report = (patch) => {
@@ -169,13 +173,35 @@ export function createCloudSync({ stateStore = navigationStorage, configStore = 
     for (const listener of listeners) { try { listener(clone(status)); } catch { /* Consumer errors cannot break synchronization. */ } }
     return clone(status);
   };
+  const guarded = async action => { exclusiveActive++; try { return await action(); } finally { exclusiveActive--; } };
   const exclusive = (action) => {
-    if (locks?.request) return locks.request(LOCK, { mode: 'exclusive' }, action);
+    if (locks?.request) return locks.request(LOCK, { mode: 'exclusive' }, () => guarded(action));
     if (supportsCloudSync()) return Promise.reject(failure(tr("无法开始同步，请稍后重试。"), 'CLOUD_LOCAL'));
-    const result = serial.then(action, action);
+    const result = serial.then(() => guarded(action), () => guarded(action));
     serial = result.catch(() => {});
     return result;
   };
+  // Full-data owns its own lock before calling access(). Never wait for the
+  // cloud-config lock there: a simultaneous save can already be waiting for
+  // full-data. A busy refresh yields safely and lets that save complete.
+  const refreshExclusive = action => locks?.request
+    ? locks.request(LOCK, { mode: 'exclusive', ifAvailable: true }, lock => {
+      if (lock === null) throw failure(messages.CLOUD_LOCAL, 'CLOUD_LOCAL');
+      return guarded(action);
+    })
+    : exclusiveActive ? Promise.reject(failure(messages.CLOUD_LOCAL, 'CLOUD_LOCAL')) : exclusive(action);
+  const providerFactory = (profile, secrets, options = {}) => rawProviderFactory(profile, secrets, {
+    ...options, hasPermission,
+    beforeRequest: async origin => {
+      await options.beforeRequest?.(origin);
+      if (origin && !await hasPermission(origin)) throw failure(messages.CLOUD_PERMISSION, 'CLOUD_PERMISSION');
+    },
+    ...(isOAuthCloudProvider(profile.provider) && { getAccessToken: async () => {
+      await options.beforeRequest?.();
+      if (secrets?.expiresAt && Number(secrets.expiresAt) <= now()) throw failure(messages.CLOUD_AUTH, 'CLOUD_AUTH');
+      return secrets?.token;
+    } }),
+  });
   const hash = async (value) => {
     const bytes = encoder.encode(JSON.stringify(value));
     if (bytes.length > 1024 * 1024) throw failure(messages.CLOUD_CAPACITY, 'CLOUD_CAPACITY');
@@ -263,6 +289,65 @@ export function createCloudSync({ stateStore = navigationStorage, configStore = 
       checkLockGeneration(generation);
     }
   };
+  const needsTokenRefresh = (profile, credentials) => isOAuthCloudProvider(profile?.provider)
+    && ['pkce', 'chrome-identity'].includes(credentials?.authMode)
+    && (!Number.isSafeInteger(Number(credentials.expiresAt)) || Number(credentials.expiresAt) <= now() + 60_000);
+  const refreshedCredentials = async (profile, credentials, check) => {
+    const next = providerSecrets(profile, await refreshToken(profile, credentials, { hasPermission, beforeRequest: check, crypto, now }));
+    providerFactory(profile, next, { signer }); // Validate without I/O.
+    if (needsTokenRefresh(profile, next)) throw failure(messages.CLOUD_AUTH, 'CLOUD_AUTH');
+    return next;
+  };
+  const readConnection = async () => {
+    const config = await read();
+    if (!config.profile) throw failure(messages.CLOUD_LOCKED, 'CLOUD_LOCKED');
+    const session = await currentSession(await targetOf(config.profile));
+    if (!session) throw failure(messages.CLOUD_LOCKED, 'CLOUD_LOCKED');
+    return { config, session };
+  };
+  const activeConnection = async ({ withinLock = false } = {}) => {
+    const initial = await readConnection();
+    if (!needsTokenRefresh(initial.config.profile, initial.session.secrets)) return initial;
+    const action = async () => {
+      const generation = lockGeneration;
+      let { config, session } = await readConnection();
+      if (!needsTokenRefresh(config.profile, session.secrets)) return { config, session };
+      const check = async origin => {
+        checkLockGeneration(generation); await checkAccess(config, session);
+        if (origin && !await hasPermission(origin)) throw failure(messages.CLOUD_PERMISSION, 'CLOUD_PERMISSION');
+        checkLockGeneration(generation);
+      };
+      const credentials = await refreshedCredentials(config.profile, session.secrets, check);
+      await check();
+      const credentialEnvelope = await sealCredentials(session.target, credentials, session.password);
+      await check();
+      // Read the owning config again rather than replacing metadata from the
+      // operation that originally requested a token.
+      config = { ...await read(), credentialEnvelope };
+      await check(); await persist(config); await check();
+      session = { ...session, secrets: credentials, connectionTest: null,
+        credentialFingerprint: session.credentialFingerprint || await hash({ profile: config.profile, secrets: session.secrets }) };
+      await writeSession(session, generation);
+      return { config, session };
+    };
+    return withinLock ? action() : refreshExclusive(action);
+  };
+  const refreshUnlockedCredentials = async (config, credentials, password, generation) => {
+    if (!needsTokenRefresh(config.profile, credentials)) return credentials;
+    const target = await targetOf(config.profile), originalEnvelope = config.credentialEnvelope;
+    const check = async origin => {
+      checkLockGeneration(generation);
+      const latest = await read();
+      if (await targetOf(latest.profile) !== target || latest.credentialEnvelope !== originalEnvelope) throw failure(messages.CLOUD_LOCKED, 'CLOUD_LOCKED');
+      if (origin && !await hasPermission(origin)) throw failure(messages.CLOUD_PERMISSION, 'CLOUD_PERMISSION');
+      checkLockGeneration(generation);
+    };
+    const next = await refreshedCredentials(config.profile, credentials, check);
+    await check(); const credentialEnvelope = await sealCredentials(target, next, password); await check();
+    Object.assign(config, await read(), { credentialEnvelope });
+    await persist(config); checkLockGeneration(generation);
+    return next;
+  };
   const metadataFor = async (config) => {
     const target = await targetOf(config.profile);
     if (config.metadata?.target === target) return config.metadata;
@@ -302,10 +387,8 @@ export function createCloudSync({ stateStore = navigationStorage, configStore = 
   };
   const toolSync = createToolSync({ store: toolSyncStore, tools: toolsStore, locks, crypto, uuid, now, autoDelay, pullInterval, eventWindow, eventDocument,
     access: async () => {
-      const config = await read();
-      if (!config.profile) throw failure(messages.CLOUD_LOCKED, 'CLOUD_LOCKED');
-      const target = await targetOf(config.profile), session = await currentSession(target);
-      if (!session) throw failure(messages.CLOUD_LOCKED, 'CLOUD_LOCKED');
+      const { config, session } = await activeConnection();
+      const target = session.target;
       await checkAccess(config, session);
       // Navigation readers only understand navigation snapshots. A separate
       // directory also prevents tool-body traffic from entering that history.
@@ -316,9 +399,8 @@ export function createCloudSync({ stateStore = navigationStorage, configStore = 
     } });
   const fullAccess = async ({ readOnly = false, expectedTarget } = {}) => {
     const generation = lockGeneration;
-    let config = await read();
-    if (!config.profile) throw failure(messages.CLOUD_LOCKED, 'CLOUD_LOCKED');
-    const target = await targetOf(config.profile), session = await currentSession(target);
+    let { config, session } = await activeConnection();
+    const target = session.target;
     if (expectedTarget && expectedTarget !== target) throw failure(messages.CLOUD_LOCKED, 'CLOUD_LOCKED');
     if (!session) throw failure(messages.CLOUD_LOCKED, 'CLOUD_LOCKED');
     const check = async () => {
@@ -361,8 +443,7 @@ export function createCloudSync({ stateStore = navigationStorage, configStore = 
   // clients to understand the new protocol. Once an all-data manifest exists,
   // the unified directory is authoritative and legacy clients must be upgraded.
   const seedLegacyData = async (snapshot) => {
-    const config = await read(), session = await currentSession(await targetOf(config.profile));
-    if (!session) throw failure(messages.CLOUD_LOCKED, 'CLOUD_LOCKED');
+    const { config, session } = await activeConnection();
     const records = clone(snapshot.records);
     const replace = (key, value) => {
       const index = records.findIndex((item) => item.namespace === 'preferences' && item.key === key);
@@ -475,10 +556,8 @@ export function createCloudSync({ stateStore = navigationStorage, configStore = 
   };
   const parseDocument = async (name, body, password) => (await parseRevision(name, body, password)).document;
   const historyAccess = async () => {
-    const config = await read();
-    if (!config.profile || !config.metadata) throw failure(messages.CLOUD_LOCKED, 'CLOUD_LOCKED');
-    const session = await currentSession(config.metadata.target);
-    if (!session) throw failure(messages.CLOUD_LOCKED, 'CLOUD_LOCKED');
+    const { config, session } = await activeConnection({ withinLock: true });
+    if (!config.metadata) throw failure(messages.CLOUD_LOCKED, 'CLOUD_LOCKED');
     await checkAccess(config, session);
     const provider = providerFactory(config.profile, session.secrets, { signer, beforeRequest: () => checkAccess(config, session) });
     return { config, session, provider };
@@ -602,8 +681,11 @@ export function createCloudSync({ stateStore = navigationStorage, configStore = 
       try {
         return await exclusive(async () => {
           lastConnectionTest = undefined;
-          const config = await read();
-          const savedSession = config.profile ? await currentSession(await targetOf(config.profile)) : null;
+          let config = await read();
+          let savedSession = config.profile ? await currentSession(await targetOf(config.profile)) : null;
+          if (!profile && savedSession && needsTokenRefresh(config.profile, savedSession.secrets)) {
+            ({ config, session: savedSession } = await activeConnection({ withinLock: true }));
+          }
           if (!profile && !savedSession) throw failure(messages.CLOUD_LOCKED, 'CLOUD_LOCKED');
           const checked = validateConfig(profile || config.profile), credentials = secrets || (!profile ? savedSession?.secrets : undefined);
           const session = savedSession && same(checked, config.profile) && same(credentials, savedSession.secrets) ? savedSession : null;
@@ -643,7 +725,9 @@ export function createCloudSync({ stateStore = navigationStorage, configStore = 
             throw failure(messages.CLOUD_ROTATION_PENDING, 'CLOUD_ROTATION_PENDING');
           if (onlyIfCurrent) {
             const session = await currentSession(target);
-            if (!session || !same(previous.profile, checked) || session.password !== password || !same(session.secrets, secrets)) {
+            const refreshedSetup = session && isOAuthCloudProvider(checked.provider)
+              && session.credentialFingerprint === await hash({ profile: checked, secrets });
+            if (!session || !same(previous.profile, checked) || session.password !== password || !same(session.secrets, secrets) && !refreshedSetup) {
               throw failure(messages.CLOUD_LOCKED, 'CLOUD_LOCKED');
             }
             checkLockGeneration(generation);
@@ -672,6 +756,7 @@ export function createCloudSync({ stateStore = navigationStorage, configStore = 
             await persist(config);
             const fingerprint = await hash({ profile: checked, secrets });
             await writeSession({ id: crypto.randomUUID(), target: config.metadata.target, secrets: clone(secrets), password,
+              credentialFingerprint: fingerprint,
               connectionTest: lastConnectionTest?.fingerprint === fingerprint ? clone(lastConnectionTest.result) : null }, generation);
           }));
         });
@@ -751,6 +836,7 @@ export function createCloudSync({ stateStore = navigationStorage, configStore = 
             credentials = clone(secrets);
           }
           if (fullData) {
+            credentials = await refreshUnlockedCredentials(config, credentials, password, generation);
             const providerAt = base => providerFactory(validateConfig({ ...config.profile, prefix: `${base}/all-data-v1` }), credentials, { signer,
               beforeRequest: async () => { checkLockGeneration(generation); if (!await hasPermission(originOf(config.profile))) throw failure(messages.CLOUD_PERMISSION, 'CLOUD_PERMISSION'); } });
             const route = await resolvePasswordEpoch({ root: config.profile.prefix, providerAt, target, password, crypto });
@@ -772,6 +858,7 @@ export function createCloudSync({ stateStore = navigationStorage, configStore = 
           }
           const fingerprint = await hash({ profile: config.profile, secrets: credentials });
           await writeSession({ id: crypto.randomUUID(), target, secrets: credentials, password,
+            credentialFingerprint: fingerprint,
             connectionTest: lastConnectionTest?.fingerprint === fingerprint ? clone(lastConnectionTest.result) : null }, generation);
         });
         const settings = await inspectSettings({ clearError: true }); schedule(); return settings;
@@ -787,7 +874,7 @@ export function createCloudSync({ stateStore = navigationStorage, configStore = 
         if (currentPassword === newPassword || !fullSync) throw failure(messages.CLOUD_INVALID, 'CLOUD_INVALID');
         if (flight) await flight;
         return await exclusive(async () => {
-          const config = await read(), target = config.profile && await targetOf(config.profile), session = target && await currentSession(target);
+          const { config, session } = await activeConnection({ withinLock: true }), target = session.target;
           if (!session || session.password !== currentPassword) throw failure(messages.CLOUD_CREDENTIAL_UNLOCK, 'CLOUD_CREDENTIAL_UNLOCK');
           if (await snapshotStore.readPasswordRotation?.()) throw failure(messages.CLOUD_ROTATION_PENDING, 'CLOUD_ROTATION_PENDING');
           if (config.metadata?.pending) throw failure(messages.CLOUD_ROTATION_REQUIRED, 'CLOUD_ROTATION_REQUIRED');
@@ -966,12 +1053,9 @@ export function createCloudSync({ stateStore = navigationStorage, configStore = 
       if (fullData) return fullSync.syncFullDataNow(options);
       if (flight) return flight;
       flight = exclusive(async () => {
-        const config = await read();
-        if (!config.profile) throw failure(tr("请先保存云同步配置。"));
+        const { config, session } = await activeConnection({ withinLock: true });
         config.metadata = await metadataFor(config);
         const metadata = config.metadata;
-        const session = await currentSession(metadata.target);
-        if (!session) throw failure(messages.CLOUD_LOCKED, 'CLOUD_LOCKED');
         report({ phase: 'syncing', message: tr("正在读取并合并加密配置。"), unlocked: true, autoSync: config.autoSync });
         const provider = providerFactory(config.profile, session.secrets, { signer, beforeRequest: () => checkAccess(config, session) });
         const incoming = await fetchDocuments(provider, config, session);
@@ -1030,6 +1114,7 @@ export function createCloudSync({ stateStore = navigationStorage, configStore = 
       }).catch((cause) => {
         const safe = publicError(cause);
         return report({ phase: safe.code === 'CLOUD_LOCKED' ? 'locked' : 'error', message: safe.message, code: safe.code,
+          downloadOrigin: safe.code === 'CLOUD_DOWNLOAD_PERMISSION' ? safe.downloadOrigin : undefined,
           unlocked: safe.code === 'CLOUD_LOCKED' ? false : status.unlocked, localChanges: true });
       }).finally(() => { flight = undefined; });
       return flight;

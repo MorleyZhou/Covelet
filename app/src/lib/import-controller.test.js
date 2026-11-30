@@ -77,6 +77,20 @@ test('an import recomputes generated identities under both locks and commits nav
   assert.deepEqual(f.acquisitions, [[WRITE], [WRITE, PREFS]]);
 });
 
+test('the atomic commit preserves duplicate original titles without persisting transient source keys', async (t) => {
+  const f = fixture(t);
+  const source = { folders: [{ key: 'source-one', name: '相同名称' }, { key: 'source-two', name: '相同名称' }], sites: [
+    { name: 'First', url: 'https://first.test/', folder: 'source-one' }, { name: 'Second', url: 'https://second.test/', folder: 'source-two' },
+  ] };
+  const result = await commitImportedPlan(f.request({ plan: source, options: { selectedIndices: [0, 1] } }));
+  assert.equal(result.addedFolders, 2);
+  const saved = f.records[NAV].state;
+  assert.deepEqual(saved.entries.filter((entry) => entry.type === 'folder').map(({ name }) => name), ['相同名称', '相同名称']);
+  assert.notEqual(saved.entries.find((entry) => entry.url === 'https://first.test/').parentId,
+    saved.entries.find((entry) => entry.url === 'https://second.test/').parentId);
+  assert(saved.entries.every((entry) => !Object.hasOwn(entry, 'key') && !Object.hasOwn(entry, 'originalPath')));
+});
+
 test('metadata-only merging preserves navigation layout/revision while updating only the chosen local copy', async (t) => {
   const f = fixture(t), before = structuredClone(f.records[NAV]);
   const source = { folders: [], sites: [plan().sites[2]], source: { format: 'raindrop-html' } };

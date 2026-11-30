@@ -37,8 +37,9 @@ export function parseOneTabLinks(text) {
       const url = normalizeUrl(address), name = label(rawName) || new URL(url).hostname;
       if (name.length > 200) throw Error(tr('导入网址无效。'));
       if (!folder) {
-        folder = tr('OneTab 组 {0}', [group]);
-        plan.folders.push({ name: folder, originalPath: folder });
+        const name = tr('OneTab 组 {0}', [group]);
+        folder = `onetab-folder-${group}`;
+        plan.folders.push({ key: folder, name, originalPath: name });
       }
       plan.sites.push({ name, url, folder, line: index + 1 });
       if (seen.has(url)) plan.duplicateCount++;

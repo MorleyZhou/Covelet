@@ -23,19 +23,18 @@ async function expectSyncToast(page, tone, title, detail) {
 }
 async function configure(page, { saveOnly = false } = {}) {
   const form = await openSync(page);
-  await expect(form.locator('.cloud-channel-option[aria-pressed="true"]')).toContainText('WebDAV');
-  await expect(form.locator('.cloud-channel-option')).toHaveCount(5);
-  await form.getByRole('button', { name: '下一步', exact: true }).click();
+  const provider = form.getByRole('combobox', { name: '选择存储', exact: true });
+  await expect(provider).toHaveValue('webdav');
+  await expect(provider.locator('option')).toHaveCount(9);
   await form.getByLabel('服务器地址', { exact: true }).fill(WEBDAV_BASE);
   await form.getByLabel('保存目录', { exact: true }).fill('proof');
   await form.getByLabel('用户名', { exact: true }).fill('PLAYWRIGHT-USER');
   await form.getByLabel('应用密码', { exact: true }).fill('PLAYWRIGHT-APP-PASSWORD');
   await form.getByRole('button', { name: '测试连接', exact: true }).click();
   await expect(actionFeedback(form)).toContainText('连接通过，可读取目录');
-  await form.getByRole('button', { name: '下一步', exact: true }).click();
   await form.getByLabel('同步密码', { exact: true }).fill(syncPassword);
   await form.getByRole('button', { name: saveOnly ? '仅保存' : '保存并同步', exact: true }).click();
-  await expect(form.locator('.cloud-setup-steps')).toHaveCount(0, { timeout: 45_000 });
+  await expect(form.locator('.cloud-provider-select')).toHaveCount(0, { timeout: 45_000 });
   if (!saveOnly) await expect(actionFeedback(form)).toContainText('同步完成 ·', { timeout: 45_000 });
   return form;
 }
@@ -64,10 +63,9 @@ test('WebDAV test and sync show visible toasts, keep saving independent, and rou
   await page.setViewportSize({ width: 390, height: 640 });
   const form = await openSync(page);
   const feedback = actionFeedback(form);
-  const activeStep = form.locator('.cloud-setup-steps [aria-current="step"]');
-  await expect(activeStep).toContainText('选择存储');
-  await form.getByRole('button', { name: '下一步', exact: true }).click();
-  await expect(activeStep).toContainText('测试连接');
+  await expect(form.locator('.cloud-setup-steps')).toHaveCount(0);
+  await expect(form.getByRole('button', { name: /^(下一步|上一步)$/ })).toHaveCount(0);
+  await expect(form.getByLabel('同步密码', { exact: true })).toBeVisible();
   await form.getByLabel('服务器地址', { exact: true }).fill(WEBDAV_BASE);
   await form.getByLabel('用户名', { exact: true }).fill('PLAYWRIGHT-USER');
   const appPassword = form.getByLabel('应用密码', { exact: true });
@@ -89,7 +87,7 @@ test('WebDAV test and sync show visible toasts, keep saving independent, and rou
   await expectSyncToast(page, 'error', '测试失败', badLogin);
   await expect(form.getByRole('status').filter({ hasText: badLogin })).toHaveCount(1);
   await expect(form).not.toContainText('FIXTURE_PRIVATE_RESPONSE');
-  await expect(form.getByRole('button', { name: '下一步', exact: true })).toBeDisabled();
+  await expect(form.getByRole('button', { name: '仅保存', exact: true })).toBeEnabled();
   network.setAuthFailure(false);
   const edit = form.getByRole('button', { name: '修改配置', exact: true });
   await expect(edit).toBeInViewport();
@@ -105,13 +103,11 @@ test('WebDAV test and sync show visible toasts, keep saving independent, and rou
   await testInfo.attach('connection-test-passed-390', { body: await page.screenshot(), contentType: 'image/png' });
   expect(network.requests.filter(item => item.url.startsWith(WEBDAV_BASE)).every(item => item.method === 'PROPFIND')).toBe(true);
   expect(network.objects.size).toBe(0);
-  await expect(form.getByLabel('同步密码', { exact: true })).toHaveCount(0);
-  await form.getByRole('button', { name: '下一步', exact: true }).click();
-  await expect(activeStep).toContainText('设置同步密码');
+  await expect(form.getByLabel('同步密码', { exact: true })).toBeVisible();
   await form.getByLabel('同步密码', { exact: true }).fill(syncPassword);
   const before = network.requests.length;
   await form.getByRole('button', { name: '仅保存', exact: true }).click();
-  await expect(form.locator('.cloud-setup-steps')).toHaveCount(0);
+  await expect(form.locator('.cloud-provider-select')).toHaveCount(0);
   await expect(feedback).toContainText('配置已保存，尚未同步');
   await expect(form.getByText('已通过', { exact: true })).toBeVisible();
   await expect(syncRuns(form)).toHaveCount(0);
@@ -153,7 +149,7 @@ test('WebDAV test and sync show visible toasts, keep saving independent, and rou
   await expect(syncRuns(form)).toHaveCount(2);
   const beforeManagedEdit = network.requests.length;
   await edit.click();
-  await expect(activeStep).toContainText('测试连接');
+  await expect(form.getByRole('combobox', { name: '选择存储', exact: true })).toBeVisible();
   await expect(appPassword).toBeVisible();
   expect(network.requests.length).toBe(beforeManagedEdit);
 });

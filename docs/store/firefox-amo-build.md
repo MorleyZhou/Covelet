@@ -1,6 +1,6 @@
-# Firefox AMO source and build instructions — Covelet 0.7.0
+# Firefox AMO source and build instructions — Covelet 0.7.1
 
-These instructions accompany the source archive submitted with the Firefox package. Use the exact source commit recorded in that submission's receipt. The already published `v0.7.0` tag and its Chrome/Edge package are not moved or overwritten by Firefox submission preparation.
+These instructions accompany the source archive submitted with the Firefox package. Use the exact source commit recorded in that submission's receipt. For 0.7.1, Chrome/Edge and Firefox are built from the same tagged source. Historical published tags and archives are not moved or overwritten.
 
 ## Build the submitted extension
 
@@ -17,7 +17,7 @@ npm run build:firefox
 The normal command performs the packaged WASM checks, runs WXT's Firefox MV3 build, checks the extension, and creates:
 
 - `app/dist/extension-firefox/`: the complete unsigned extension directory.
-- `app/dist/covelet-0.7.0-firefox.zip`: its distributable archive.
+- `app/dist/covelet-0.7.1-firefox.zip`: its distributable archive.
 
 `app/dist/extension-firefox/manifest.json` is generated from `app/extension.manifest.json` through `app/scripts/extension-target.mjs` and `app/wxt.config.ts`. It has Gecko ID `covelet@morleyzhou.github.io`; Firefox compatibility comes from that generated manifest. No browser installation, API key, account, cloud service or interactive configuration is needed to build. `npm ci` needs access to the locked npm registry packages. Application runtime requests and build dependency downloads are separate.
 
@@ -25,9 +25,11 @@ Use the normal build command above rather than `--unpacked` or `--skip-checks`: 
 
 ## Firefox data consent and offline review
 
-The Firefox submission is built from the fixed `main` source SHA recorded in its receipt, including Firefox consent handling. It is separate from the previously published `v0.7.0` Chrome/Edge package; neither that tag nor those packages are replaced.
+The Firefox submission is built from the exact 0.7.1 tag commit recorded in its receipt, including Firefox consent handling. It uses the same source as the 0.7.1 Chrome/Edge package; historical 0.7.0 packages remain unchanged.
 
 The generated Firefox manifest declares no required data collection and six optional types: `searchTerms`, `browsingActivity`, `websiteContent`, `authenticationInfo`, `personallyIdentifyingInfo`, and `technicalAndInteraction`. Privacy Checkup exposes explicit purpose buttons for web search, websites/reading/RSS, configured storage sync, public GitHub contributions, and online wallpaper. The first new-tab page provides an entry when no types are granted. Buttons call the browser's native request directly from a user gesture; opening the page or checkup does not request consent. Firefox authorizes data types shared by several purposes; individual host permissions are still separate. Revocation is available in `about:addons` → Covelet → Permissions.
+
+Version 0.7.1 adds generic S3 and application-folder OneDrive, Google Drive and Dropbox transports. Firefox requires the `identity` API permission in the manifest because it cannot be optional there; authorization and host/data grants remain explicitly user initiated. No account-profile email API is used. OneDrive/Dropbox public Client IDs can be entered in the form. No OAuth application IDs or client secrets are bundled in this release; Google Chrome native authorization is unavailable until a publisher configures a Google client ID at build time, and Firefox offers manual tokens. No external account is required to review local navigation, import, layout, notes, settings or backups. Synthetic transport tests are not authenticated provider acceptance. Google Drive's nonunique filenames prevent safe password rotation/cleanup, which are deliberately unavailable for that provider.
 
 Declining or revoking consent keeps local navigation, text notes and manual backup available and stops corresponding new requests. Technical and interaction data is used only for extension settings explicitly synchronized to user-selected storage, never telemetry or usage analytics. Sync and RSS retain their own opt-in configuration; granting a data type does not enable either feature.
 

@@ -37,8 +37,10 @@ test('空状态用于迁移和同步，历史测试示例不包含可切换分�
   assert.equal(createEmptyState().settings.theme, 'system');
 });
 
-test('每行数量默认八列，旧配置补齐且不改变其他布局，拒绝范围外与非整数值', () => {
-  assert.equal(createEmptyState().settings.columns, 8);
+test('布局默认十二列、1600px 宽、64px 图标与 24px 间距，迁移保留已保存布局', () => {
+  const defaults = createEmptyState().settings;
+  assert.deepEqual({ columns: defaults.columns, width: defaults.width, iconSize: defaults.iconSize, gap: defaults.gap },
+    { columns: 12, width: 1600, iconSize: 64, gap: 24 });
   const legacy = createDemoState();
   delete legacy.settings.columns;
   legacy.settings.iconSize = 108;
@@ -46,12 +48,15 @@ test('每行数量默认八列，旧配置补齐且不改变其他布局，拒�
   legacy.settings.showClock = false;
   const before = structuredClone(legacy);
   const migrated = migrateNavigationState(JSON.parse(JSON.stringify(legacy)));
-  assert.equal(migrated.settings.columns, 8);
-  assert.deepEqual(migrated.settings, { ...before.settings, columns: 8 });
+  assert.equal(migrated.settings.columns, 12);
+  assert.deepEqual(migrated.settings, { ...before.settings, columns: 12 });
   assert.deepEqual(legacy, before, 'migration must not mutate the source configuration');
   for (const columns of [2, 6, 12]) {
     assert.equal(validateState({ ...migrated, settings: { ...migrated.settings, columns } }).settings.columns, columns);
   }
+  const saved = createDemoState();
+  Object.assign(saved.settings, { columns: 8, width: 1120, iconSize: 80, gap: 32 });
+  assert.deepEqual(migrateNavigationState(saved), saved, 'existing explicit layout preferences remain unchanged');
   for (const columns of [1, 13, 8.5, '8', null, undefined, NaN, Infinity]) {
     assert.throws(() => validateState({ ...migrated, settings: { ...migrated.settings, columns } }), /每行图标数量/u);
   }

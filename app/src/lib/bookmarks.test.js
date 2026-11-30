@@ -16,21 +16,23 @@ globalThis.DOMParser = new JSDOM('').window.DOMParser;
 const fixture = (name) => readFile(new URL(`../../tests/fixtures/bookmarks/${name}.html`, import.meta.url), 'utf8');
 const html = (body) => `<!DOCTYPE NETSCAPE-Bookmark-file-1><META charset="UTF-8"><DL><p>${body}</DL><p>`;
 const link = (url, name = 'Link') => `<DT><A HREF="${url}">${name}</A>`;
+const sourceFolderName = (plan, key) => plan.folders.find((folder) => (folder.key ?? folder.name) === key)?.name ?? null;
 
 for (const [browser, count, paths] of [
   ['chrome', 5, ['Bookmarks bar', 'Bookmarks bar / 开发', 'Bookmarks bar / 开发 / 参考', 'Other bookmarks']],
   ['firefox', 3, ['Bookmarks Toolbar', 'Bookmarks Toolbar / 研究 & 资料', 'Other Bookmarks']],
   ['edge', 3, ['Favorites bar', 'Favorites bar / 工作 / 文档', 'Other favorites']],
-]) test(`${browser} export preserves folder paths and links with letter icons`, async () => {
+]) test(`${browser} export preserves original folder titles and source paths with letter icons`, async () => {
   const plan = parseBookmarks(await fixture(browser));
   assert.equal(plan.sites.length, count);
   assert.deepEqual(plan.folders.map((folder) => folder.originalPath), paths);
+  assert.deepEqual(plan.folders.map((folder) => folder.name), paths.map((path) => path.split(' / ').at(-1)));
   const prepared = prepareImport(createEmptyState(), plan);
   assert.equal(prepared.addedSites, browser === 'chrome' ? 4 : count);
   assert.ok(prepared.state.entries.every((entry) => entry.icon.kind === 'letter' && !entry.iconUrl && !entry.iconVariants));
   for (const row of prepared.rows.filter((row) => row.willAdd && row.folder !== null)) {
     const entry = prepared.state.entries.find((entry) => entry.id === row.entryId);
-    assert.equal(prepared.state.entries.find((folder) => folder.id === entry.parentId).name, row.folder);
+    assert.equal(prepared.state.entries.find((folder) => folder.id === entry.parentId).name, sourceFolderName(plan, row.folder));
   }
   assert.doesNotThrow(() => validateState(prepared.state));
   if (browser === 'chrome') {
@@ -53,8 +55,48 @@ test('original fixture and explicitly closed DT sibling lists retain folder scop
   assert.equal(legacy.invalid.length, 1);
   assert.equal(legacy.duplicateCount, 2);
   const plan = parseBookmarks(html('<DT><H3>Parent</H3></DT><DL><DT><H3>Child</H3></DT><DL>' + link('https://nested.test/') + '</DT></DL></DL>' + link('https://root.test/')));
-  assert.equal(plan.sites[0].folder, 'Parent / Child');
+  assert.equal(sourceFolderName(plan, plan.sites[0].folder), 'Child');
   assert.equal(plan.sites[1].folder, null);
+});
+
+test('imported titles omit ancestor prefixes and retain literal slashes from user text', () => {
+  const plan = parseBookmarks(html('<DT><H3>书签栏</H3><DL>'
+    + '<DT><H3>我的 / 资料</H3><DL>' + link('https://first.test/', '原始网站名 / 参考') + '</DL>'
+    + '<DT><H3>开发</H3><DL><DT><H3>我的 / 资料</H3><DL>' + link('https://second.test/') + '</DL></DL></DL>'));
+  assert.deepEqual(plan.folders.map(({ name }) => name), ['我的 / 资料', '我的 / 资料']);
+  assert.equal(plan.folders[0].originalPath, '书签栏 / 我的 / 资料');
+  assert.equal(plan.sites[0].name, '原始网站名 / 参考');
+  const prepared = prepareImport(createEmptyState(), plan);
+  assert.deepEqual(prepared.state.entries.filter((entry) => entry.type === 'folder').map(({ name }) => name), ['我的 / 资料', '我的 / 资料']);
+  assert.notEqual(prepared.state.entries.find((entry) => entry.url === 'https://first.test/').parentId,
+    prepared.state.entries.find((entry) => entry.url === 'https://second.test/').parentId, 'same-name source folders remain distinct');
+  const legacy = applyBookmarkImport(createEmptyState(), plan);
+  assert.deepEqual(legacy.entries.filter((entry) => entry.type === 'folder').map(({ name }) => name), ['我的 / 资料', '我的 / 资料']);
+  assert.notEqual(legacy.entries.find((entry) => entry.url === 'https://first.test/').parentId,
+    legacy.entries.find((entry) => entry.url === 'https://second.test/').parentId);
+});
+
+test('separate source identities reuse each local folder at most once and accept legacy plans', () => {
+  const legacyPlan = { folders: [{ name: '原名', originalPath: '原名' }], sites: [{ name: 'Existing', url: 'https://existing.test/', folder: '原名' }] };
+  const initial = prepareImport(createEmptyState(), legacyPlan).state;
+  const existingId = initial.entries.find((entry) => entry.type === 'folder').id;
+  const plan = { folders: [{ key: 'first', name: '原名' }, { key: 'second', name: '原名' }], sites: [
+    { name: 'First', url: 'https://first.test/', folder: 'first' }, { name: 'Second', url: 'https://second.test/', folder: 'second' },
+  ] };
+  for (const imported of [prepareImport(initial, plan).state, applyBookmarkImport(initial, plan)]) {
+    assert.equal(imported.entries.filter((entry) => entry.type === 'folder').length, 2);
+    assert.equal(imported.entries.find((entry) => entry.url === 'https://first.test/').parentId, existingId);
+    assert.notEqual(imported.entries.find((entry) => entry.url === 'https://second.test/').parentId, existingId);
+    assert(imported.entries.filter((entry) => entry.type === 'folder').every(({ name }) => name === '原名'));
+  }
+  for (const folders of [
+    [{ key: 'same', name: 'One' }, { key: 'same', name: 'Two' }],
+    [{ name: 'Same' }, { name: 'Same' }], [{ key: '', name: 'Name' }], [{ key: 'bad key', name: 'Name' }],
+    [{ key: null, name: 'Name' }], [{ key: 'valid', name: 'Name', originalPath: 42 }], [{ name: 'Name', unexpected: true }],
+  ]) for (const apply of [prepareImport, applyBookmarkImport]) {
+    assert.throws(() => apply(initial, { folders, sites: [] }), /导入文件夹无效/);
+  }
+  assert.throws(() => prepareImport(initial, { ...plan, sites: [{ ...plan.sites[0], folder: 'undeclared' }] }), /导入网址无效/);
 });
 
 test('empty, non-HTML, unrelated HTML, malformed and oversized files have readable errors', () => {
@@ -111,12 +153,12 @@ test('Markdown files group local links by headings and use the normal import pre
   ].join('\r\n');
   const plan = await readBookmarkFile(new File([`\uFEFF${source}`], 'Links.MD'));
   assert.deepEqual(plan.folders.map(({ name, originalPath }) => [name, originalPath]), [
-    ['工作', '工作'], ['工作 / 参考', '工作 / 参考'], ['工作 (2)', '工作'],
+    ['工作', '工作'], ['参考', '工作 / 参考'], ['工作', '工作'],
   ]);
-  assert.deepEqual(plan.sites.map(({ url, folder, line }) => [url, folder, line]), [
+  assert.deepEqual(plan.sites.map(({ url, folder, line }) => [url, sourceFolderName(plan, folder), line]), [
     ['https://root.example/', null, 1], ['https://design.example/path_(x)?one=1&two=2', '工作', 3],
-    ['https://docs.example/page', '工作 / 参考', 5], ['https://design.example/path_(x)?one=1&two=2', '工作 / 参考', 6],
-    ['https://last.example/', '工作 (2)', 16],
+    ['https://docs.example/page', '参考', 5], ['https://design.example/path_(x)?one=1&two=2', '参考', 6],
+    ['https://last.example/', '工作', 16],
   ]);
   assert.deepEqual(plan.invalid.map(({ line }) => line), [13, 14]);
   assert.equal(plan.duplicateCount, 1);
@@ -149,11 +191,12 @@ test('entry counts, invalid counts and deep nesting fail cleanly', () => {
   assert.throws(() => parseBookmarks(html('<DT><H3>Deep</H3><DL>'.repeat(70) + link('https://safe.test/') + '</DL>'.repeat(70))), /书签文件夹层级过深/);
 });
 
-test('long/colliding folder names stay unique and empty folders are omitted', () => {
+test('long/colliding folder titles retain unique identities and empty folders are omitted', () => {
   const title = '长'.repeat(240);
   const plan = parseBookmarks(html(`<DT><H3>${title}</H3><DL>${link('https://one.test/', 'A\nB')}</DL><DT><H3>${title}</H3><DL>${link('https://two.test/')}</DL><DT><H3>Empty</H3><DL></DL>`));
   assert.equal(plan.folders.length, 2);
-  assert.equal(new Set(plan.folders.map((folder) => folder.name)).size, 2);
+  assert.equal(new Set(plan.folders.map((folder) => folder.key)).size, 2);
+  assert.equal(plan.folders[0].name, plan.folders[1].name);
   assert.ok(plan.folders.every((folder) => folder.name.length <= 200));
   assert.equal(plan.sites[0].name, 'A B');
   assert.doesNotThrow(() => prepareImport(createEmptyState(), plan));
